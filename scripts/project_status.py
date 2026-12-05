@@ -21,13 +21,13 @@ class ProjectStatusChecker:
     def check_core_components(self) -> Dict[str, Any]:
         """Check core application components"""
         components = {
-            "agent_main": "apps/agent/main.py",
-            "streamlit_app": "apps/ui/streamlit_app.py",
-            "reddit_tool": "tools/reddit_tool.py",
-            "rag_tool": "tools/rag_tool.py",
-            "moderation_tool": "tools/moderation_tools.py",
-            "mock_portia": "mock_portia.py",
-            "database": "apps/ui/utils/database.py",
+            "agent_main": "src/oss_community_agent/agent/orchestrator.py",
+            "streamlit_app": "src/oss_community_agent/ui/app.py",
+            "reddit_tool": "src/oss_community_agent/tools/reddit.py",
+            "rag_tool": "src/oss_community_agent/tools/rag.py",
+            "moderation_tool": "src/oss_community_agent/tools/moderation.py",
+            "oss_community_agent._mock.portia": "oss_community_agent._mock.portia.py",
+            "database": "src/oss_community_agent/ui/utils/database.py",
             "requirements": "infra/requirements.txt",
             "env_example": ".env.example",
             "env_file": ".env",
@@ -50,14 +50,14 @@ class ProjectStatusChecker:
     def check_ui_components(self) -> Dict[str, Any]:
         """Check UI components and pages"""
         ui_components = {
-            "dashboard": "apps/ui/pages/dashboard.py",
-            "approval": "apps/ui/pages/approval.py",
-            "logs": "apps/ui/pages/logs.py",
-            "monitor": "apps/ui/pages/monitor.py",
-            "settings": "apps/ui/pages/settings.py",
-            "helpers": "apps/ui/utils/helpers.py",
-            "agent_integration": "apps/ui/utils/agent_integration.py",
-            "css_styles": "apps/ui/styles/main.css"
+            "dashboard": "src/oss_community_agent/ui/pages/dashboard.py",
+            "approval": "src/oss_community_agent/ui/pages/approval.py",
+            "logs": "src/oss_community_agent/ui/pages/logs.py",
+            "monitor": "src/oss_community_agent/ui/pages/monitor.py",
+            "settings": "src/oss_community_agent/ui/pages/settings.py",
+            "helpers": "src/oss_community_agent/ui/utils/helpers.py",
+            "agent_integration": "src/oss_community_agent/ui/utils/agent_integration.py",
+            "css_styles": "src/oss_community_agent/ui/assets/styles/main.css"
         }
         
         results = {}

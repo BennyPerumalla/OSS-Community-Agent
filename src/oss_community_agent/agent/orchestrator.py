@@ -17,8 +17,8 @@ try:
     import sys
     project_root = Path(__file__).parent.parent.parent
     sys.path.insert(0, str(project_root))
-    from apps.ui.utils.approval_workflow import approval_workflow
-    from apps.ui.utils.database import DatabaseManager
+    from oss_community_agent.ui.utils.approval_workflow import approval_workflow
+    from oss_community_agent.ui.utils.database import DatabaseManager
     print("✅ Using full Portia SDK with production workflow")
     USING_REAL_PORTIA = True
 except Exception as e:
@@ -30,9 +30,9 @@ except Exception as e:
     Tool = None
 
 # Import your custom tools
-from tools.reddit_tool import RedditTool
-from tools.rag_tool import RAGTool
-from tools.moderation_tools import analyze_text as ModerationTool_analyze_text
+from oss_community_agent.tools.reddit import RedditTool
+from oss_community_agent.tools.rag import RAGTool
+from oss_community_agent.tools.moderation import analyze_text as ModerationTool_analyze_text
 
 # --- Configuration & Logging ---
 load_dotenv()  # Load environment variables from .env file
@@ -45,7 +45,7 @@ logging.basicConfig(
 def _env(name: str, default: Optional[str] = None) -> Optional[str]:
     return os.getenv(name, default)
 
-# Expose selected envs dynamically so tests using `from apps.agent.main import REDDIT_CLIENT_ID` work
+# Expose selected envs dynamically so tests using `from oss_community_agent.agent.orchestrator import REDDIT_CLIENT_ID` work
 # PEP 562: module-level __getattr__
 def __getattr__(name: str):
     dynamic_envs = {
@@ -60,7 +60,7 @@ def __getattr__(name: str):
         if name == 'LLM_PROVIDER':
             return _env('LLM_PROVIDER', 'none').lower()
         return _env(dynamic_envs[name])
-    raise AttributeError(f"module 'apps.agent.main' has no attribute '{name}'")
+    raise AttributeError(f"module 'oss_community_agent.agent.orchestrator' has no attribute '{name}'")
 
 # Runtime flags
 DRY_RUN = _env("DRY_RUN", "True").lower() == "true"  # Default to dry run

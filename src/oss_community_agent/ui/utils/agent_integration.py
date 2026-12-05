@@ -146,7 +146,7 @@ class AgentIntegration:
                 keywords = run.get('keywords') or "open source help"
                 self.current_runs[run_id]['status'] = 'processing'
                 try:
-                    from apps.agent.main import run_oss_agent
+                    from oss_community_agent.agent.orchestrator import run_oss_agent
                     result = run_oss_agent(query=keywords, subreddit=subreddit)
                     posts = result.get('reddit_posts') or []
                     drafted_reply = result.get('drafted_reply') or ''
@@ -229,7 +229,7 @@ class AgentIntegration:
             subreddit = run.get('subreddit')
 
             self.current_runs[run_id]['status'] = 'searching'
-            from apps.agent.main import run_oss_agent
+            from oss_community_agent.agent.orchestrator import run_oss_agent
             result = run_oss_agent(query=query, subreddit=subreddit)
 
             self.current_runs[run_id]['status'] = 'moderating'

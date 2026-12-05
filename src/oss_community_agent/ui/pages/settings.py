@@ -440,7 +440,7 @@ def render_rag_settings():
             if st.button("📤 Copy to Corpus & Rebuild"):
                 try:
                     from pathlib import Path
-                    from tools.rag_tool import RAGTool, RAG_CORPUS_DIR
+                    from oss_community_agent.tools.rag import RAGTool, RAG_CORPUS_DIR
                     # Ensure corpus dir exists
                     Path(RAG_CORPUS_DIR).mkdir(parents=True, exist_ok=True)
                     # Save uploaded files into corpus
@@ -463,7 +463,7 @@ def render_rag_settings():
         try:
             import os
             from pathlib import Path
-            from tools.rag_tool import MANIFEST_FILE, load_json
+            from oss_community_agent.tools.rag import MANIFEST_FILE, load_json
             corpus = Path(os.getenv('RAG_CORPUS_DIR', 'data/corpus'))
             files = list(corpus.glob('**/*.*')) if corpus.exists() else []
             st.write(f"Indexed directory: {corpus} | Files detected: {len(files)}")
@@ -522,7 +522,7 @@ def render_rag_settings():
 
         # Live vector DB stats
         try:
-            from tools.rag_tool import RAGTool
+            from oss_community_agent.tools.rag import RAGTool
             rag = RAGTool()
             has_vector = bool(rag.retriever)
             st.markdown(f"Vector index: {'✅ Ready' if has_vector else '⚠️ Disabled (keyword fallback)'}")
@@ -555,7 +555,7 @@ def render_rag_settings():
         # Rebuild index button
         if st.button("🔄 Rebuild Vector Index"):
             try:
-                from tools.rag_tool import RAGTool
+                from oss_community_agent.tools.rag import RAGTool
                 rag = RAGTool()
                 rag.rebuild()
                 st.success("✅ Vector index rebuilt successfully!")

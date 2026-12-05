@@ -7,7 +7,7 @@ import re
 from typing import List, Dict, Any, Optional
 
 # Import PRAW and capture exception classes into local aliases so tests that patch
-# tools.reddit_tool.praw to MagicMock won't break "except" clauses.
+# oss_community_agent.tools.reddit.praw to MagicMock won't break "except" clauses.
 try:
     import praw as _praw
     import prawcore as _prawcore

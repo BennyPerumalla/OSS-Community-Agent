@@ -10,9 +10,9 @@ import shutil
 # Add project root to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from tools.reddit_tool import RedditTool
-from tools.rag_tool import RAGTool
-from tools.moderation_tools import analyze_text
+from oss_community_agent.tools.reddit import RedditTool
+from oss_community_agent.tools.rag import RAGTool
+from oss_community_agent.tools.moderation import analyze_text
 
 class TestRedditTool(unittest.TestCase):
     """Test cases for Reddit tool functionality"""
@@ -27,7 +27,7 @@ class TestRedditTool(unittest.TestCase):
             'user_agent': 'test_agent/1.0'
         }
         
-    @patch('tools.reddit_tool.praw')
+    @patch('oss_community_agent.tools.reddit.praw')
     def test_reddit_tool_initialization(self, mock_praw):
         """Test Reddit tool initialization"""
         # Mock PRAW Reddit instance
@@ -41,7 +41,7 @@ class TestRedditTool(unittest.TestCase):
         self.assertIsNotNone(reddit_tool)
         mock_praw.Reddit.assert_called_once()
     
-    @patch('tools.reddit_tool.praw')
+    @patch('oss_community_agent.tools.reddit.praw')
     def test_search_questions_success(self, mock_praw):
         """Test successful search for questions"""
         # Mock PRAW components
@@ -72,7 +72,7 @@ class TestRedditTool(unittest.TestCase):
         self.assertEqual(result[0]["id"], "test_post_123")
         self.assertEqual(result[0]["title"], "Test Question")
     
-    @patch('tools.reddit_tool.praw')
+    @patch('oss_community_agent.tools.reddit.praw')
     def test_search_questions_empty_result(self, mock_praw):
         """Test search with empty results"""
         # Mock PRAW components
@@ -93,7 +93,7 @@ class TestRedditTool(unittest.TestCase):
         self.assertIsInstance(result, list)
         self.assertEqual(len(result), 0)
     
-    @patch('tools.reddit_tool.praw')
+    @patch('oss_community_agent.tools.reddit.praw')
     def test_post_reply_success(self, mock_praw):
         """Test successful posting of reply"""
         # Mock PRAW components
@@ -144,7 +144,7 @@ class TestRAGTool(unittest.TestCase):
         """Test RAG tool initialization"""
         self.assertIsNotNone(self.rag_tool)
     
-    @patch('tools.rag_tool.Chroma')
+    @patch('oss_community_agent.tools.rag.Chroma')
     def test_retrieve_and_generate_success(self, mock_chroma):
         """Test successful retrieval and generation"""
         # Mock ChromaDB response
@@ -242,7 +242,7 @@ class TestToolIntegration(unittest.TestCase):
         """Clean up test fixtures"""
         shutil.rmtree(self.test_dir, ignore_errors=True)
     
-    @patch('tools.reddit_tool.praw')
+    @patch('oss_community_agent.tools.reddit.praw')
     def test_full_workflow_simulation(self, mock_praw):
         """Test full workflow simulation"""
         # Mock Reddit tool

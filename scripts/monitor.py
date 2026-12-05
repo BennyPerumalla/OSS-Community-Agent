@@ -116,10 +116,10 @@ class SystemMonitor:
         try:
             # Check if agent files exist
             agent_files = [
-                "apps/agent/main.py",
-                "tools/reddit_tool.py",
-                "tools/rag_tool.py",
-                "tools/moderation_tools.py"
+                "src/oss_community_agent/agent/orchestrator.py",
+                "src/oss_community_agent/tools/reddit.py",
+                "src/oss_community_agent/tools/rag.py",
+                "src/oss_community_agent/tools/moderation.py"
             ]
             
             missing_files = []
@@ -148,7 +148,7 @@ class SystemMonitor:
                 "missing_files": missing_files,
                 "missing_env_vars": missing_env_vars,
                 "rag_database": "ok" if rag_db_exists else "missing",
-                "mock_portia": Path("mock_portia.py").exists()
+                "oss_community_agent._mock.portia": Path("oss_community_agent._mock.portia.py").exists()
             }
         except Exception as e:
             logger.error(f"Agent health check failed: {e}")

@@ -37,7 +37,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 if ($UIOnly) {
-  Push-Location apps/ui
+  Push-Location src/oss_community_agent/ui
   & $python -m streamlit run streamlit_app.py --server.port 8501 --server.address localhost --browser.gatherUsageStats false
   Pop-Location
 } else {

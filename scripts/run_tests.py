@@ -37,7 +37,7 @@ def run_integration_tests():
     
     # Test database connectivity
     try:
-        from apps.ui.utils.database import DatabaseManager
+        from oss_community_agent.ui.utils.database import DatabaseManager
         db = DatabaseManager(":memory:")
         print("✅ Database connection test passed")
         db_success = True
@@ -47,7 +47,7 @@ def run_integration_tests():
     
     # Test RAG system
     try:
-        from tools.rag_tool import RAGTool
+        from oss_community_agent.tools.rag import RAGTool
         rag = RAGTool()
         response = rag.retrieve_and_generate("test query")
         print("✅ RAG system test passed")
@@ -58,7 +58,7 @@ def run_integration_tests():
     
     # Test moderation system
     try:
-        from tools.moderation_tools import analyze_text
+        from oss_community_agent.tools.moderation import analyze_text
         result = analyze_text("test text")
         print("✅ Moderation system test passed")
         mod_success = True
@@ -84,7 +84,7 @@ def run_ui_tests():
     
     # Test UI components
     try:
-        from apps.ui.utils.helpers import load_css, init_session_state
+        from oss_community_agent.ui.utils.helpers import load_css, init_session_state
         print("✅ UI utilities test passed")
         ui_success = True
     except Exception as e:
@@ -144,7 +144,7 @@ def run_performance_tests():
     
     # Test agent response time
     try:
-        from apps.agent.main import run_oss_agent
+        from oss_community_agent.agent.orchestrator import run_oss_agent
         import time
         
         start_time = time.time()

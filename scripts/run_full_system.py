@@ -59,7 +59,7 @@ def backend_monitor_loop(project_root: Path, subreddits: list[str], keywords: st
     # Ensure project root importable
     sys.path.insert(0, str(project_root))
     try:
-        from apps.ui.utils.agent_integration import agent_integration
+        from oss_community_agent.ui.utils.agent_integration import agent_integration
     except Exception as e:
         print(f"Backend monitor failed to import integration: {e}")
         return

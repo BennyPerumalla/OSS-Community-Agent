@@ -10,7 +10,7 @@ import shutil
 # Add project root to path
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from apps.agent.main import run_oss_agent, reddit_tool, rag_tool
+from oss_community_agent.agent.orchestrator import run_oss_agent, reddit_tool, rag_tool
 
 class TestAgent(unittest.TestCase):
     """Test cases for the main agent functionality"""
@@ -28,8 +28,8 @@ class TestAgent(unittest.TestCase):
         """Clean up test fixtures"""
         shutil.rmtree(self.test_dir, ignore_errors=True)
     
-    @patch('apps.agent.main.portia')
-    def test_run_oss_agent_success(self, mock_portia):
+    @patch('oss_community_agent.agent.orchestrator.portia')
+    def test_run_oss_agent_success(self, oss_community_agent._mock.portia):
         """Test successful agent run"""
         # Mock Portia response
         mock_run_state = MagicMock()
@@ -43,7 +43,7 @@ class TestAgent(unittest.TestCase):
             "reddit_post_result": {"status": "success"}
         }.get(x)
         
-        mock_portia.run_plan.return_value = mock_run_state
+        oss_community_agent._mock.portia.run_plan.return_value = mock_run_state
         
         # Run agent
         result = run_oss_agent(
@@ -57,15 +57,15 @@ class TestAgent(unittest.TestCase):
         self.assertIn("drafted_reply", result)
         self.assertIn("moderation_report", result)
     
-    @patch('apps.agent.main.portia')
-    def test_run_oss_agent_failure(self, mock_portia):
+    @patch('oss_community_agent.agent.orchestrator.portia')
+    def test_run_oss_agent_failure(self, oss_community_agent._mock.portia):
         """Test agent run with failure"""
         # Mock Portia failure
         mock_run_state = MagicMock()
         mock_run_state.status.value = "failed"
         mock_run_state.error_message = "Test error"
         
-        mock_portia.run_plan.return_value = mock_run_state
+        oss_community_agent._mock.portia.run_plan.return_value = mock_run_state
         
         # Run agent
         result = run_oss_agent(
@@ -79,7 +79,7 @@ class TestAgent(unittest.TestCase):
     
     def test_run_oss_agent_with_submission_id(self):
         """Test agent run with specific submission ID"""
-        with patch('apps.agent.main.portia') as mock_portia:
+        with patch('oss_community_agent.agent.orchestrator.portia') as oss_community_agent._mock.portia:
             # Mock successful response
             mock_run_state = MagicMock()
             mock_run_state.status.value = "completed"
@@ -92,7 +92,7 @@ class TestAgent(unittest.TestCase):
                 "reddit_post_result": {"status": "success"}
             }.get(x)
             
-            mock_portia.run_plan.return_value = mock_run_state
+            oss_community_agent._mock.portia.run_plan.return_value = mock_run_state
             
             # Run agent with submission ID
             result = run_oss_agent(
@@ -105,11 +105,11 @@ class TestAgent(unittest.TestCase):
             self.assertEqual(result["status"], "completed")
             self.assertEqual(result["selected_post_id"], self.test_submission_id)
     
-    @patch('apps.agent.main.portia')
-    def test_run_oss_agent_exception_handling(self, mock_portia):
+    @patch('oss_community_agent.agent.orchestrator.portia')
+    def test_run_oss_agent_exception_handling(self, oss_community_agent._mock.portia):
         """Test agent exception handling"""
         # Mock Portia to raise exception
-        mock_portia.run_plan.side_effect = Exception("Test exception")
+        oss_community_agent._mock.portia.run_plan.side_effect = Exception("Test exception")
         
         # Run agent
         result = run_oss_agent(
@@ -143,7 +143,7 @@ class TestAgentConfiguration(unittest.TestCase):
     })
     def test_environment_variables(self):
         """Test environment variable loading"""
-        from apps.agent.main import REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET
+        from oss_community_agent.agent.orchestrator import REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET
         self.assertEqual(REDDIT_CLIENT_ID, 'test_id')
         self.assertEqual(REDDIT_CLIENT_SECRET, 'test_secret')
 

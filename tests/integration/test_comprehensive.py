@@ -31,14 +31,14 @@ sys.path.insert(0, str(project_root))
 
 # Import components to test
 try:
-    from apps.agent.main import run_oss_agent, get_reddit_tool
-    from apps.portia_enhanced_agent import EnhancedPortiaAgent
+    from oss_community_agent.agent.orchestrator import run_oss_agent, get_reddit_tool
+    from oss_community_agent.agent.portia_enhanced_agent import EnhancedPortiaAgent
     from monitoring.observability import metrics, logger, health_monitor, profiler
-    from tools.reddit_tool import RedditTool
-    from tools.rag_tool import RAGTool
-    from tools.moderation_tools import analyze_text
-    from apps.ui.utils.database import DatabaseManager
-    from apps.ui.utils.approval_workflow import approval_workflow
+    from oss_community_agent.tools.reddit import RedditTool
+    from oss_community_agent.tools.rag import RAGTool
+    from oss_community_agent.tools.moderation import analyze_text
+    from oss_community_agent.ui.utils.database import DatabaseManager
+    from oss_community_agent.ui.utils.approval_workflow import approval_workflow
 except ImportError as e:
     print(f"Warning: Could not import some components: {e}")
 
@@ -298,22 +298,22 @@ class TestDatabaseManager(unittest.TestCase):
 class TestPortiaAgent(unittest.TestCase):
     """Unit tests for Portia agent functionality"""
     
-    @patch('apps.portia_enhanced_agent.PORTIA_AVAILABLE', False)
+    @patch('oss_community_agent.agent.portia_enhanced_agent.PORTIA_AVAILABLE', False)
     def test_enhanced_agent_initialization(self):
         """Test enhanced Portia agent initialization"""
         try:
-            from apps.portia_enhanced_agent import EnhancedPortiaAgent
+            from oss_community_agent.agent.portia_enhanced_agent import EnhancedPortiaAgent
             agent = EnhancedPortiaAgent()
             self.assertIsNotNone(agent)
             self.assertIsNotNone(agent.agent_id)
         except ImportError:
             self.skipTest("EnhancedPortiaAgent not available")
     
-    @patch('apps.portia_enhanced_agent.PORTIA_AVAILABLE', False)
+    @patch('oss_community_agent.agent.portia_enhanced_agent.PORTIA_AVAILABLE', False)
     def test_agent_tool_registration(self):
         """Test agent tool registration"""
         try:
-            from apps.portia_enhanced_agent import EnhancedPortiaAgent
+            from oss_community_agent.agent.portia_enhanced_agent import EnhancedPortiaAgent
             agent = EnhancedPortiaAgent()
             
             # Check if tools are initialized
@@ -341,8 +341,8 @@ class TestIntegrations(unittest.TestCase):
         except FileNotFoundError:
             pass
     
-    @patch('apps.agent.main.get_reddit_tool')
-    @patch('apps.ui.utils.approval_workflow.approval_workflow')
+    @patch('oss_community_agent.agent.orchestrator.get_reddit_tool')
+    @patch('oss_community_agent.ui.utils.approval_workflow.approval_workflow')
     def test_end_to_end_workflow(self, mock_approval, mock_reddit_tool):
         """Test complete end-to-end workflow"""
         # Mock Reddit tool
