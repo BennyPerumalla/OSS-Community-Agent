@@ -75,4 +75,27 @@ scrapegraphai_cache/
 slack_token.txt
 discord_token.txt
 
-# Miscellaneous
+# Miscellaneous# Runtime artifacts
+data/agent_data.db
+apps/ui/data/agent_data.db
+rag_db/
+logs/
+*.sqlite3
+*.db
+*.log
+
+# Generated reports
+*_report.json
+production_readiness_report.json
+project_status_report.json
+
+# Environment
+.env
+.env.local
+
+# Bytecode
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
