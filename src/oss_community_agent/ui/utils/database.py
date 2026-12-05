@@ -1,15 +1,14 @@
-# apps/ui/utils/database.py
-
 import json
 import sqlite3
 import os
+import uuid
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 
 class DatabaseManager:
     """
-    Manages SQLite database for storing agent requests, responses, and analytics data
+    Manages SQLite database for storing agent requests, responses, analytics, and settings
     """
     
     def __init__(self, db_path: str = "data/agent_data.db"):
@@ -90,6 +89,12 @@ class DatabaseManager:
                     action_data TEXT,
                     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS agent_settings (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    settings_json TEXT NOT NULL,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                );
                 
                 CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status);
                 CREATE INDEX IF NOT EXISTS idx_requests_subreddit ON requests(subreddit);
@@ -97,6 +102,9 @@ class DatabaseManager:
                 CREATE INDEX IF NOT EXISTS idx_agent_runs_status ON agent_runs(status);
             ''')
     
+    # -----------------------------
+    # Request Management
+    # -----------------------------
     def add_request(self, request_data: Dict[str, Any]) -> str:
         """Add a new request to the database"""
         with sqlite3.connect(self.db_path) as conn:
@@ -122,6 +130,21 @@ class DatabaseManager:
                 json.dumps(request_data.get('citations', []))
             ))
             return request_data.get('id')
+    
+    def insert_request(self, request_data: Dict[str, Any]) -> str:
+        """
+        Compatibility wrapper for add_request.
+        Ensures unique ID and avoids duplicate post_ids.
+        """
+        # Avoid duplicate Reddit post ingestion
+        if self.request_exists_by_post_id(request_data.get("post_id")):
+            return request_data.get("id") or request_data.get("post_id")
+        
+        # Ensure a unique ID
+        if not request_data.get("id"):
+            request_data["id"] = str(uuid.uuid4())
+        
+        return self.add_request(request_data)
     
     def update_request_status(self, request_id: str, status: str, 
                             final_reply: str = None, human_feedback: str = None):
@@ -185,6 +208,9 @@ class DatabaseManager:
             cursor = conn.execute(query, params)
             return [dict(row) for row in cursor.fetchall()]
     
+    # -----------------------------
+    # Analytics
+    # -----------------------------
     def get_analytics_overview(self) -> Dict[str, Any]:
         """Get overview analytics for dashboard"""
         with sqlite3.connect(self.db_path) as conn:
@@ -265,6 +291,9 @@ class DatabaseManager:
             
             return [dict(row) for row in cursor.fetchall()]
     
+    # -----------------------------
+    # User Actions
+    # -----------------------------
     def log_user_action(self, action_type: str, request_id: str = None, 
                        user_id: str = 'admin', action_data: Dict = None):
         """Log user actions for audit trail"""
@@ -284,18 +313,45 @@ class DatabaseManager:
                 SELECT 1 FROM requests WHERE post_id = ? LIMIT 1
             ''', (post_id,))
             return cursor.fetchone() is not None
-
-    def get_agent_settings(self) -> Dict[str, Any]:
-        """Fetch agent settings from a settings.json stored in DB"""
+    
+    def get_request_by_post_id(self, post_id: str) -> Optional[Dict[str, Any]]:
+        """Get a request by Reddit post_id"""
+        if not post_id:
+            return None
         with sqlite3.connect(self.db_path) as conn:
             conn.row_factory = sqlite3.Row
             cursor = conn.execute('''
-                CREATE TABLE IF NOT EXISTS agent_settings (
-                    id INTEGER PRIMARY KEY CHECK (id = 1),
-                    settings_json TEXT NOT NULL,
-                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                SELECT * FROM requests WHERE post_id = ? LIMIT 1
+            ''', (post_id,))
+            row = cursor.fetchone()
+            return dict(row) if row else None
+    def update_request_draft(self, request_id: int, draft: str):
+        """
+        Update the drafted reply for a specific request.
+        """
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    UPDATE requests
+                    SET drafted_reply = ?, updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ?
+                    """,
+                    (draft, request_id)
                 )
-            ''')
+                conn.commit()
+                print(f"Draft updated for request {request_id}")
+        except Exception as e:
+            print(f"Error updating draft for request {request_id}: {e}")
+
+    # -----------------------------
+    # Agent Settings
+    # -----------------------------
+    def get_agent_settings(self) -> Dict[str, Any]:
+        """Fetch agent settings from DB"""
+        with sqlite3.connect(self.db_path) as conn:
+            conn.row_factory = sqlite3.Row
             cursor = conn.execute("SELECT settings_json FROM agent_settings WHERE id = 1")
             row = cursor.fetchone()
             if row:

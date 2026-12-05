@@ -9,6 +9,9 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime
 import threading
 import json
+import requests
+
+import portia  # Ensure Portia package is importable
 
 # Ensure 'apps/ui' is on sys.path so 'utils' package can be imported reliably
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -357,27 +360,43 @@ class AgentIntegration:
         request['moderation_flags'] = flags
         self.db.add_request(request)
 
-    def approve_request(self, request_id: str, final_reply: str, post_to_reddit: bool = True) -> Dict[str, Any]:
-        """Approve a pending request and optionally post to Reddit via the agent tool.
-        Respects DRY_RUN; when dry-run is enabled, it won't post to Reddit.
-        Returns a result dict with posting status and messages.
+    def approve_request(
+        self,
+        request_id: str,
+        final_reply: str,
+        post_to_reddit: bool = True,
+        force_post: bool = False
+    ) -> Dict[str, Any]:
+        """
+        Approve a pending request and optionally post to Reddit.
+        - If dry_run is True, posting is skipped unless force_post=True.
+        - Always updates DB with approved status + reply.
         """
         req = self.db.get_request_by_id(request_id)
         if not req:
             return {"status": "error", "message": "Request not found"}
-        # Update DB first with final reply and approved status
-        self.db.update_request_status(request_id, 'approved', final_reply)
-        self.db.log_user_action('approve', request_id, 'admin', {'posted': not self.dry_run and post_to_reddit})
-        if not post_to_reddit or self.dry_run:
+
+        # Update DB with final reply and approved status
+        self.db.update_request_status(request_id, "approved", final_reply)
+        self.db.log_user_action(
+            "approve",
+            request_id,
+            "admin",
+            {"posted": post_to_reddit and (force_post or not self.dry_run)}
+        )
+
+        # Respect dry_run unless overridden
+        if not post_to_reddit or (self.dry_run and not force_post):
             return {"status": "dry_run", "message": "Approved (dry run), not posted to Reddit"}
+
         # Attempt to post to Reddit
+        submission_id = req.get("post_id")
+        if not submission_id:
+            return {"status": "error", "message": "Missing Reddit submission ID"}
+
         try:
-            from apps.agent.main import post_reddit_reply_tool
-            submission_id = req.get('post_id')
-            if not submission_id:
-                return {"status": "error", "message": "Missing Reddit submission ID"}
-            result = post_reddit_reply_tool(submission_id=submission_id, reply_text=final_reply)
-            # Optionally, we could update DB based on result
+            reddit_tool = self._get_reddit_tool()
+            result = reddit_tool.post_reply(submission_id=submission_id, reply_text=final_reply)
             return result or {"status": "unknown", "message": "No result returned"}
         except Exception as e:
             return {"status": "error", "message": str(e)}
@@ -390,6 +409,68 @@ class AgentIntegration:
         self.db.update_request_status(request_id, 'rejected', human_feedback=reason)
         self.db.log_user_action('reject', request_id, 'admin', {'reason': reason})
         return {"status": "success", "message": "Request rejected"}
+
+def generate_draft_with_ollama(query: str, model: str = "gemma3"):
+    """Generate draft reply using Ollama running locally"""
+    try:
+        resp = requests.post(
+            "http://localhost:11434/api/generate",
+            json={"model": model, "prompt": f"Answer this Reddit question:\n\n{query}"}
+        )
+        data = resp.json()
+        return data.get("response", "").strip()
+    except Exception as e:
+        return f"[Error generating draft: {e}]"
+
+from groq import Groq
+
+# Initialize the client once
+groq_client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+if(groq_client is None):
+    raise ValueError("GROQ_API_KEY environment variable is not set or invalid.")
+
+def generate_draft_with_groq(query_text: str) -> str:
+    """
+    Generate a draft reply using Groq Python client (streaming version)
+    """
+    if not query_text:
+        return ""
+
+    try:
+        completion = groq_client.chat.completions.create(
+            model="llama-3.1-8b-instant",
+            messages=[
+                {"role": "system", "content": "You are a helpful AI agent drafting replies.answers must be accurate and safe and consise.Be very much consise."},
+                {"role": "user", "content": query_text}
+            ],
+            temperature=0.6,
+            max_completion_tokens=100,
+            top_p=1,
+            stream=True  # enable streaming chunks
+        )
+
+        # Collect streamed content
+        draft_text = ""
+        for chunk in completion:
+            delta = chunk.choices[0].delta
+            if delta and hasattr(delta, "content") and delta.content:
+                draft_text += delta.content
+                print(delta.content, end="")  # optional debug streaming
+        print()  # newline after stream
+        return draft_text.strip()
+
+    except Exception as e:
+        print(f"⚠️ Groq API error: {e}")
+        return "⚠️ Unable to generate draft at the moment (Groq API error)."
+    
+def generate_reply(self, request_id: int):
+    """Generate AI response for a single request"""
+    req = self.db.get_request_by_id(request_id)
+    if not req:
+        return ""
+    # Call Groq or your AI model here
+    reply = generate_draft_with_ollama(req["post_content"])  # implement your Groq function
+    return reply
 
 # Singleton instance for use throughout the UI
 agent_integration = AgentIntegration()
