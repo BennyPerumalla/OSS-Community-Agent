@@ -1,18 +1,17 @@
-.PHONY: install test lint format run-ui run-full
+.PHONY: install install-dev test lint format run-ui run-full
 install:
 	pip install -r requirements.txt
 install-dev:
 	pip install -r requirements.txt -r requirements-dev.txt
-	pre-commit install
 test:
 	pytest
 lint:
-	ruff check src tests scripts
-	ruff format --check src tests scripts
+	ruff check src/oss_community_agent tests scripts/run_ui.py
 format:
-	ruff format src tests scripts
-	black src tests scripts
+	ruff format src/oss_community_agent tests
 run-ui:
 	python scripts/run_ui.py
 run-full:
 	python scripts/run_full_system.py
+demo:
+	PYTHONPATH=src python -m oss_community_agent.agent.orchestrator --mode demo

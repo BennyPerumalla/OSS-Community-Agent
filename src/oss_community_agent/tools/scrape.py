@@ -2,6 +2,7 @@
 # This Python script handles web scraping using ScrapeGraphAI.
 
 import os
+import sys
 import json
 import argparse
 from scrapegraphai.graphs import SmartScraperGraph

@@ -1,8 +1,5 @@
-pytest>=7.4
-pytest-asyncio
-pytest-cov
-pytest-mock
-black
-ruff
-mypy
-pre-commit
+# Test and lint tools, installed on top of requirements.txt
+pytest>=8.0
+pytest-asyncio>=0.24
+pytest-cov>=5.0
+ruff>=0.8

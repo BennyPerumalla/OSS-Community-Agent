@@ -1,0 +1,12 @@
+[client]
+# The app has its own navigation, so hide Streamlit's automatic one for the pages/ folder.
+showSidebarNavigation = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#6366f1"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f8fafc"

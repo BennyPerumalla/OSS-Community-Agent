@@ -2,7 +2,7 @@ import streamlit as st
 import json
 import os
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List
 import hashlib
 
 from oss_community_agent.config import confidence_band

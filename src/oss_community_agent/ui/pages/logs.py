@@ -1,61 +1,88 @@
-# apps/ui/pages/logs.py
+import json
+from datetime import datetime, timedelta
 
-import streamlit as st
 import pandas as pd
-from datetime import datetime, timedelta, date
-import sys
-import os
 import plotly.graph_objects as go
-import plotly.express as px
+import streamlit as st
 
-# Add parent directories to path for imports
-parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if parent_dir not in sys.path:
-    sys.path.insert(0, parent_dir)
-
-from utils.database import DatabaseManager
-from utils.helpers import (
-    format_timestamp, create_status_badge, format_confidence_score,
-    export_data_to_json, get_chart_colors, truncate_text
+from oss_community_agent.ui.components import page_header
+from oss_community_agent.ui.utils.approval_workflow import approval_workflow
+from oss_community_agent.ui.utils.helpers import (
+    create_status_badge,
+    format_confidence_score,
+    format_timestamp,
+    get_chart_colors,
+    truncate_text,
 )
 
+ACTION_LABELS = {
+    "draft_generated": "Drafted a reply",
+    "request_approved": "Approved",
+    "approve": "Approved",
+    "request_rejected": "Rejected",
+    "reject": "Rejected",
+    "post_failed": "Posting failed",
+}
+
+
 def render_logs_page():
-    """Render the comprehensive logs and filtering page"""
-    
-    # Initialize database
-    db = DatabaseManager()
-    
-    # Page header
-    st.markdown("""
-    <div style="margin-bottom: 2rem;">
-        <h1 style="color: var(--text-primary); margin-bottom: 0.5rem; font-size: 2.5rem; font-weight: 700;">
-            📊 Request Logs & Analytics
-        </h1>
-        <p style="color: var(--text-secondary); font-size: 1.1rem;">
-            Search, filter, and analyze all agent requests with detailed insights
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
-    
-    # Advanced filters section
-    render_filters_section(db)
-    
-    # Apply filters and get data
-    filtered_data = get_filtered_data(db)
-    
-    # Summary statistics for filtered data
-    render_summary_stats(filtered_data)
-    
-    # Charts and visualizations
-    render_analytics_charts(filtered_data)
-    
-    # Detailed data table
-    render_data_table(filtered_data, db)
+    """Render the audit trail and the searchable request history"""
+    db = approval_workflow.db
+    page_header("Logs & Analytics", "Every question, draft and decision")
+
+    audit_tab, requests_tab = st.tabs(["Audit log", "Requests & analytics"])
+    with audit_tab:
+        render_audit_trail(db, limit=200)
+    with requests_tab:
+        render_filters_section(db)
+        filtered_data = get_filtered_data(db)
+        render_summary_stats(filtered_data)
+        render_analytics_charts(filtered_data)
+        render_data_table(filtered_data)
+
+
+def _describe_action(action):
+    """Summarise the recorded details of one audit entry"""
+    data = json.loads(action["action_data"] or "{}")
+    kind = action["action_type"]
+    if kind == "draft_generated":
+        parts = [f"{(data.get('confidence') or 0) * 100:.0f}% confidence"]
+        if data.get("sources"):
+            parts.append(f"from {data['sources'][0]}")
+        if data.get("flags"):
+            parts.append(f"{len(data['flags'])} moderation flag(s)")
+        return ", ".join(parts)
+    if kind in ("request_approved", "approve"):
+        posted = "posted to Reddit" if data.get("posted") else "simulated, not posted"
+        return ("edited first, " if data.get("edited") else "") + posted
+    return data.get("feedback") or data.get("reason") or data.get("error") or ""
+
+
+def render_audit_trail(db, limit=50):
+    """Render recorded actions, newest first"""
+    actions = db.get_user_actions(limit=limit)
+    if not actions:
+        st.info("No activity yet. Run a sample question from the Dashboard.")
+        return
+    st.dataframe(
+        pd.DataFrame(
+            {
+                "When (UTC)": [a["timestamp"] for a in actions],
+                "Action": [ACTION_LABELS.get(a["action_type"], a["action_type"]) for a in actions],
+                "By": [a["user_id"] for a in actions],
+                "Question": [a["post_title"] or "" for a in actions],
+                "Details": [_describe_action(a) for a in actions],
+            }
+        ),
+        hide_index=True,
+        width="stretch",
+    )
+
 
 def render_filters_section(db):
     """Render the advanced filters section"""
     
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>🔍 Advanced Filters</h2>", unsafe_allow_html=True)
+    st.markdown("<h3>🔍 Advanced Filters</h3>", unsafe_allow_html=True)
     
     with st.expander("🎛️ Filter Options", expanded=True):
         col1, col2, col3, col4 = st.columns(4)
@@ -63,7 +90,7 @@ def render_filters_section(db):
         with col1:
             # Date range filter
             st.markdown("**📅 Date Range**")
-            date_range = st.date_input(
+            st.date_input(
                 "Select date range:",
                 value=(datetime.now().date() - timedelta(days=30), datetime.now().date()),
                 key="date_range"
@@ -88,7 +115,7 @@ def render_filters_section(db):
             all_requests = db.get_requests_by_filter({'limit': 1000})
             unique_subreddits = list(set(r['subreddit'] for r in all_requests if r['subreddit']))
             
-            selected_subreddits = st.multiselect(
+            st.multiselect(
                 "Filter by subreddit:",
                 options=unique_subreddits,
                 default=[],
@@ -98,7 +125,7 @@ def render_filters_section(db):
         with col4:
             # Confidence range filter
             st.markdown("**🎯 Confidence Range**")
-            confidence_range = st.slider(
+            st.slider(
                 "Confidence level:",
                 min_value=0.0,
                 max_value=1.0,
@@ -111,7 +138,7 @@ def render_filters_section(db):
         
         with col1:
             # Search text filter
-            search_term = st.text_input(
+            st.text_input(
                 "🔍 Search in titles and content:",
                 placeholder="Enter keywords...",
                 key="search_term"
@@ -120,7 +147,7 @@ def render_filters_section(db):
         with col2:
             # Author filter
             authors = list(set(r.get('post_author', '') for r in all_requests if r.get('post_author')))
-            selected_authors = st.multiselect(
+            st.multiselect(
                 "👤 Filter by author:",
                 options=authors,
                 default=[],
@@ -129,8 +156,8 @@ def render_filters_section(db):
         
         with col3:
             # Moderation score filter
-            moderation_threshold = st.slider(
-                "🛡️ Max moderation score:",
+            st.slider(
+                "🛡️ Max risk score:",
                 min_value=0.0,
                 max_value=1.0,
                 value=1.0,
@@ -167,7 +194,7 @@ def get_filtered_data(db):
             continue
         
         # Confidence filter
-        confidence = request.get('agent_confidence', 0)
+        confidence = (request.get('agent_confidence') or 0)
         conf_min, conf_max = st.session_state.get('confidence_range', (0.0, 1.0))
         if not (conf_min <= confidence <= conf_max):
             continue
@@ -184,7 +211,7 @@ def get_filtered_data(db):
             continue
         
         # Moderation score filter
-        moderation_score = request.get('moderation_score', 0)
+        moderation_score = (request.get('moderation_score') or 0)
         if moderation_score is not None and moderation_score > st.session_state.get('moderation_threshold', 1.0):
             continue
         
@@ -199,7 +226,7 @@ def render_summary_stats(filtered_data):
         st.warning("No data matches your current filters.")
         return
     
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📈 Filtered Results Summary</h2>", unsafe_allow_html=True)
+    st.markdown("<h3>📈 Filtered Results Summary</h3>", unsafe_allow_html=True)
     
     col1, col2, col3, col4, col5 = st.columns(5)
     
@@ -220,7 +247,7 @@ def render_summary_stats(filtered_data):
     
     with col5:
         if filtered_data:
-            avg_confidence = sum(r.get('agent_confidence', 0) for r in filtered_data) / len(filtered_data)
+            avg_confidence = sum((r.get('agent_confidence') or 0) for r in filtered_data) / len(filtered_data)
             st.metric("Avg Confidence", f"{avg_confidence*100:.1f}%")
         else:
             st.metric("Avg Confidence", "N/A")
@@ -231,7 +258,7 @@ def render_analytics_charts(filtered_data):
     if not filtered_data:
         return
     
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📊 Visual Analytics</h2>", unsafe_allow_html=True)
+    st.markdown("<h3>📊 Visual Analytics</h3>", unsafe_allow_html=True)
     
     # Convert to DataFrame for easier plotting
     df = pd.DataFrame(filtered_data)
@@ -265,11 +292,11 @@ def render_analytics_charts(filtered_data):
             margin=dict(l=0, r=0, t=40, b=0)
         )
         
-        st.plotly_chart(fig_pie, use_container_width=True)
+        st.plotly_chart(fig_pie, width="stretch")
     
     with col2:
         # Confidence score histogram
-        confidence_scores = [r.get('agent_confidence', 0) * 100 for r in filtered_data]
+        confidence_scores = [(r.get('agent_confidence') or 0) * 100 for r in filtered_data]
         
         fig_hist = go.Figure(data=[go.Histogram(
             x=confidence_scores,
@@ -287,7 +314,7 @@ def render_analytics_charts(filtered_data):
             margin=dict(l=0, r=0, t=40, b=0)
         )
         
-        st.plotly_chart(fig_hist, use_container_width=True)
+        st.plotly_chart(fig_hist, width="stretch")
     
     # Timeline chart
     if len(df) > 1:
@@ -329,7 +356,7 @@ def render_analytics_charts(filtered_data):
             margin=dict(l=0, r=0, t=40, b=0)
         )
         
-        st.plotly_chart(fig_timeline, use_container_width=True)
+        st.plotly_chart(fig_timeline, width="stretch")
     
     # Subreddit activity
     if 'subreddit' in df.columns:
@@ -350,41 +377,32 @@ def render_analytics_charts(filtered_data):
             margin=dict(l=0, r=0, t=40, b=0)
         )
         
-        st.plotly_chart(fig_bar, use_container_width=True)
+        st.plotly_chart(fig_bar, width="stretch")
 
-def render_data_table(filtered_data, db):
+def render_data_table(filtered_data):
     """Render detailed data table with export functionality"""
     
     if not filtered_data:
         return
     
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📋 Detailed Request Log</h2>", unsafe_allow_html=True)
+    st.markdown("<h3>📋 Detailed Request Log</h3>", unsafe_allow_html=True)
     
     # Export functionality
     col1, col2, col3 = st.columns([1, 1, 2])
     
+    stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     with col1:
-        if st.button("📤 Export to CSV", use_container_width=True):
-            df = pd.DataFrame(filtered_data)
-            csv = df.to_csv(index=False)
-            st.download_button(
-                label="⬇️ Download CSV",
-                data=csv,
-                file_name=f"agent_requests_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                mime="text/csv"
-            )
-    
+        st.download_button(
+            "Download CSV", pd.DataFrame(filtered_data).to_csv(index=False), f"agent_requests_{stamp}.csv", "text/csv",
+            width="stretch",
+        )
+
     with col2:
-        if st.button("📤 Export to JSON", use_container_width=True):
-            import json
-            json_data = json.dumps(filtered_data, indent=2, default=str)
-            st.download_button(
-                label="⬇️ Download JSON",
-                data=json_data,
-                file_name=f"agent_requests_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-                mime="application/json"
-            )
-    
+        st.download_button(
+            "Download JSON", json.dumps(filtered_data, indent=2, default=str), f"agent_requests_{stamp}.json",
+            "application/json", width="stretch",
+        )
+
     # Pagination
     items_per_page = 25
     total_items = len(filtered_data)
@@ -419,7 +437,7 @@ def render_data_table(filtered_data, db):
     # Sort the page data
     page_data = sorted(
         page_data,
-        key=lambda x: x.get(sort_by, 0),
+        key=lambda x: (x.get(sort_by) is not None, x.get(sort_by) or 0),
         reverse=sort_desc
     )
     
@@ -441,9 +459,9 @@ def render_data_table(filtered_data, db):
                 st.markdown(f"**Subreddit:** r/{request['subreddit']}")
                 st.markdown(f"**Confidence:** {format_confidence_score(request.get('agent_confidence'))}")
                 
-                moderation_score = request.get('moderation_score', 0)
+                moderation_score = (request.get('moderation_score') or 0)
                 mod_color = "🟢" if moderation_score < 0.3 else "🟡" if moderation_score < 0.7 else "🔴"
-                st.markdown(f"**Moderation:** {mod_color} {moderation_score*100:.0f}%")
+                st.markdown(f"**Risk:** {mod_color} {moderation_score*100:.0f}%")
                 
                 if request.get('processing_time'):
                     st.markdown(f"**Processing:** {request['processing_time']:.2f}s")
@@ -455,33 +473,14 @@ def render_data_table(filtered_data, db):
                 if request.get('human_feedback'):
                     st.markdown(f"**Feedback:** {truncate_text(request['human_feedback'], 50)}")
                 
-                # Quick actions
                 if request['status'] == 'pending':
-                    action_col1, action_col2 = st.columns(2)
-                    with action_col1:
-                        if st.button("✅ Approve", key=f"approve_log_{request['id']}"):
-                            db.update_request_status(request['id'], 'approved', request.get('drafted_reply'))
-                            st.success("Approved!")
-                            st.rerun()
-                    
-                    with action_col2:
-                        if st.button("❌ Reject", key=f"reject_log_{request['id']}"):
-                            db.update_request_status(request['id'], 'rejected')
-                            st.error("Rejected!")
-                            st.rerun()
-            
-            # Show content in expandable sections
-            if request.get('post_content'):
-                with st.expander("📖 Original Content"):
-                    st.text(request['post_content'])
-            
-            if request.get('drafted_reply'):
-                with st.expander("🤖 AI Response"):
-                    st.text(request['drafted_reply'])
-            
-            if request.get('final_reply') and request['final_reply'] != request.get('drafted_reply'):
-                with st.expander("✏️ Final Reply"):
-                    st.text(request['final_reply'])
+                    st.caption("Review this in the Approval Queue.")
 
-if __name__ == "__main__":
-    render_logs_page()
+            # Show content in expandable sections
+            for label, field in (("Original question", "post_content"), ("Draft", "drafted_reply")):
+                if request.get(field):
+                    st.markdown(f"**{label}**")
+                    st.text(request[field])
+            if request.get('final_reply') and request['final_reply'] != request.get('drafted_reply'):
+                st.markdown("**Approved text (edited)**")
+                st.text(request['final_reply'])

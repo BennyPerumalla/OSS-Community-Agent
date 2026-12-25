@@ -4,7 +4,6 @@ import sqlite3
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional
 
 from oss_community_agent.config import resolve_path
@@ -307,7 +306,7 @@ class DatabaseManager:
                     COUNT(CASE WHEN status = 'approved' THEN 1 END) as approved,
                     COUNT(*) as total
                 FROM requests 
-                WHERE DATE(created_at) >= ?
+                WHERE status IN ('approved', 'rejected') AND DATE(created_at) >= ?
             ''', (week_ago,))
             approval_data = cursor.fetchone()
             approval_rate = (approval_data['approved'] / approval_data['total'] * 100) if approval_data['total'] > 0 else 0
@@ -335,6 +334,7 @@ class DatabaseManager:
                 'total_today': total_today,
                 'pending_requests': pending,
                 'approval_rate': round(approval_rate, 1),
+                'decided': approval_data['total'],
                 'avg_response_time': round(avg_time, 2),
                 'top_subreddits': top_subreddits
             }

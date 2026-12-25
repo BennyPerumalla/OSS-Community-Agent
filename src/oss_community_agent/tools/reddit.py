@@ -4,7 +4,7 @@ import os
 import time
 import random
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 
 # Import PRAW and capture exception classes into local aliases so tests that patch
 # oss_community_agent.tools.reddit.praw to MagicMock won't break "except" clauses.
@@ -119,7 +119,7 @@ class RedditTool:
                     raise
                 time.sleep(wait + random.uniform(0, 0.5))
                 attempt += 1
-            except (RequestException, ResponseException) as e:
+            except (RequestException, ResponseException):
                 # Transient network/API errors
                 if attempt >= self._max_retries:
                     raise
@@ -162,7 +162,8 @@ class RedditTool:
                     "title": submission.title,
                     "url": getattr(submission, 'url', ''),
                     "created_utc": getattr(submission, 'created_utc', 0),
-                    "selftext": getattr(submission, 'selftext', '')
+                    "selftext": getattr(submission, 'selftext', ''),
+                    "author": str(getattr(submission, 'author', None) or 'unknown')
                 })
 
             print(f"Found {len(posts)} relevant posts in r/{subreddit_name}.")
