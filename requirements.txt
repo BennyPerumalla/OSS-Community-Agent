@@ -1,50 +1,13 @@
-# infra/requirements.txt
-# NOTE: This project requires Python 3.11+ due to portia-sdk-python dependency
-# If you're using Python 3.9, you'll need to upgrade or use alternative packages
-
-# Core Agent Framework
-# portia-sdk-python  # Requires Python 3.11+
-# Alternative: Use a different agent framework or upgrade Python
-
-portia-sdk-python
-
-# User Interface
-streamlit>=1.28.0
-plotly>=5.17.0
-pandas>=2.0.0
-
-# Reddit Integration
-praw>=7.7.0
-
-# Data Retrieval and Processing
-spacy>=3.7.0
-beautifulsoup4>=4.12.0
-nltk>=3.8.0
-langchain>=0.1.0
-langchain-community>=0.0.20
-langchain-groq>=0.1.0
-
-# Vector store for advanced RAG
-chromadb>=0.4.0
-sentence-transformers>=2.2.0
-
-# Database (sqlite3 is included with Python standard library)
-
-# Environment management
-python-dotenv>=1.0.0
-
-# HTTP requests and utilities
-requests>=2.31.0
-
-# Optional: For Slack/Discord integration
-slack_bolt>=1.18.0
-discord.py>=2.3.0
-
-# Additional utilities for UI
-streamlit-option-menu>=0.3.6
-streamlit-aggrid>=0.3.4
-
-# Monitoring and system utilities
-psutil>=5.9.0
-
-apscheduler==3.11.0
+# Runtime dependencies. Python 3.11+
+streamlit>=1.69
+plotly>=5.24
+pandas>=2.2
+chromadb>=1.0
+tokenizers<1  # ChromaDB 1.5 needs this for EMBED_PROVIDER=minilm
+langchain-groq>=0.3
+langchain-openai>=0.3
+langchain-ollama>=0.3
+praw>=7.7
+apscheduler>=3.10,<4
+python-dotenv>=1.0
+psutil>=5.9

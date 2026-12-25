@@ -10,7 +10,6 @@ Your OSS Community Agent is **98% ready**! You just need to configure API creden
 - 📊 **Database & Tracking** - Full audit trail and statistics
 - 🌐 **Web UI** - Streamlit admin interface
 - 📱 **Reddit Posting** - Ready to post (in dry-run mode)
-- 🤖 **Portia Integration** - AI orchestration framework
 
 ## 🚀 Quick Start (5 minutes)
 
@@ -55,14 +54,10 @@ GROQ_API_KEY=your_groq_api_key_from_step_2
 ### 4. Test Your Setup
 
 ```bash
-# Activate your virtual environment
-.\env\Scripts\Activate.ps1
-
-# Run the comprehensive test
-python test_reddit_posting.py
+python scripts/run_ui.py
 ```
 
-You should see: **5/5 tests passed** ✅
+Open **Settings → Diagnostics** to check that your credentials are picked up.
 
 ## 🛡️ Safety Features
 
@@ -79,7 +74,7 @@ Once you've tested everything:
 1. **Choose your target subreddit** (start with a test subreddit you moderate)
 2. **Add your documentation** to `data/corpus/` folder
 3. **Set DRY_RUN=false** in `.env` when ready for live posting
-4. **Start the system**: `python run_full_system.py`
+4. **Start the system**: `python scripts/run_ui.py`
 
 ## 📊 System Status After Setup
 
@@ -127,9 +122,9 @@ Your OSS Community Agent is now ready to help scale your community support while
 
 **Next Steps:**
 1. Configure credentials (above)
-2. Test with `python test_reddit_posting.py`
+2. Start the UI with `python scripts/run_ui.py` and check **Settings → Diagnostics**
 3. Add your docs to `data/corpus/`
-4. Start the UI with `python run_ui.py`
+4. Rebuild the index from **Settings → Documentation**
 5. Go live when ready!
 
 ---

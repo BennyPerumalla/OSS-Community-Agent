@@ -1,375 +1,237 @@
+"""Approval queue: pick a question, check the evidence, then approve, edit or reject the draft."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
 import streamlit as st
-import json
-from datetime import datetime
-import sys
-import os
-from utils.reddit_client import get_subreddit_data  # 🔑 Reddit data fetch
-from utils.scheduler import start_scheduler, ingest_unanswered_queries
-from utils.agent_integration import generate_draft_with_groq  # Groq API integration
 
-
-# Add parent directories to path for imports
-parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if parent_dir not in sys.path:
-    sys.path.insert(0, parent_dir)
-
-from utils.database import DatabaseManager
-from utils.helpers import (
-    format_timestamp, create_status_badge, format_confidence_score,
-    parse_citations, format_processing_time, sanitize_input
+from oss_community_agent.config import confidence_band, is_dry_run
+from oss_community_agent.tools.triage import INTENTS, URGENCIES
+from oss_community_agent.ui.components import (
+    cell,
+    confidence_tag,
+    empty_state,
+    label,
+    notice,
+    page_header,
+    prose,
+    request_tags,
+    show_tags,
+    wrapping_columns,
 )
-from utils.agent_integration import agent_integration
+from oss_community_agent.ui.utils.approval_workflow import approval_workflow
+from oss_community_agent.ui.utils.helpers import (
+    escape_markdown,
+    format_processing_time,
+    format_timestamp,
+    go_to,
+    parse_citations,
+    parse_json_list,
+)
 
-import praw  # Reddit API
+PAGE_SIZE = 10
+SORTS = {
+    "Most urgent": (lambda r: r.get("priority") or 0, True),
+    "Newest": (lambda r: r["created_at"], True),
+    "Oldest": (lambda r: r["created_at"], False),
+    "Lowest confidence": (lambda r: r.get("agent_confidence") or 0, False),
+    "Highest confidence": (lambda r: r.get("agent_confidence") or 0, True),
+}
 
-class AgentIntegration:
-    def __init__(self):
-        self.db = DatabaseManager()
-        self.reddit = praw.Reddit(
-            client_id=os.getenv("REDDIT_CLIENT_ID"),
-            client_secret=os.getenv("REDDIT_CLIENT_SECRET"),
-            user_agent="oss-community-agent",
-            username=os.getenv("REDDIT_USERNAME"),
-            password=os.getenv("REDDIT_PASSWORD"),
+
+def render_approval_page() -> None:
+    """Render the approval queue."""
+    page_header("Approval Queue")
+    if not is_dry_run():
+        notice("Live posting is on. Approving a reply posts it to Reddit.", "bad")
+
+    flash = st.session_state.pop("approval_flash", None)
+    if flash:
+        st.success(flash)
+
+    pending = approval_workflow.get_pending_requests()
+    if not pending:
+        empty_state(
+            "Nothing to review",
+            "Drafts wait here until you decide. To see how a review works, run a sample question from the Dashboard.",
         )
+        st.button("Open Dashboard", on_click=go_to, args=("dashboard",))
+        return
 
-    def approve_request(self, request_id: int, reply: str, post_to_reddit: bool = False):
-        req = self.db.get_request_by_id(request_id)
-        if not req:
-            return {"status": "error", "message": "Request not found"}
-
-        if post_to_reddit:
-            try:
-                submission = self.reddit.submission(id=req["post_id"])
-                submission.reply(reply)
-                status = "success"
-                msg = "Posted reply to Reddit ✅"
-            except Exception as e:
-                status = "error"
-                msg = str(e)
-        else:
-            status = "dry_run"
-            msg = "Reply approved locally (not posted)"
-
-        self.db.update_request_status(request_id, "approved", reply)
-        return {"status": status, "message": msg}
+    visible = _filter_controls(pending) if len(pending) > 1 else pending
+    if not visible:
+        empty_state("No matches", f"{len(pending)} replies are waiting, but none match these filters.")
+        return
+    if len(pending) == 1:
+        _render_request(visible[0])
+        return
+    queue_column, review_column = wrapping_columns("queue", [2, 5], gap="medium")
+    with queue_column:
+        selected = _select_request(visible, len(pending))
+    with review_column:
+        _render_request(selected)
 
 
-def render_approval_page():
-    """Render the request approval workflow page"""
-    db = DatabaseManager()
+def _filter_controls(pending: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    sort_column, intent_column, urgency_column, confidence_column = wrapping_columns("filters_queue", 4)
+    sort = sort_column.selectbox("Sort", list(SORTS))
+    intent = intent_column.selectbox("Category", ["All", *INTENTS])
+    urgency = urgency_column.selectbox("Urgency", ["All", *URGENCIES], format_func=str.capitalize)
+    confidence = confidence_column.selectbox("Confidence", ["All", "high", "medium", "low"], format_func=str.capitalize)
 
-    # 🔑 Load latest agent settings directly from DB
-    agent_settings = db.get_agent_settings() or {}
-    monitored_subs = agent_settings.get("monitored_subreddits", []) or ["python"]
+    visible = [
+        request
+        for request in pending
+        if intent in ("All", request.get("intent"))
+        and urgency in ("All", request.get("urgency"))
+        and confidence in ("All", confidence_band(request.get("agent_confidence")))
+    ]
+    key, descending = SORTS[sort]
+    visible.sort(key=key, reverse=descending)
 
-    # --- Start background scheduler only once ---
-    if "scheduler_started" not in st.session_state:
-        start_scheduler(monitored_subs)
-        st.session_state.scheduler_started = True
+    # Bring the question someone just submitted to the top, once they arrive from the dashboard.
+    focus = st.session_state.get("focus_request")
+    visible.sort(key=lambda request: request["id"] != focus)
+    return visible
 
-    # Page header
-    st.markdown("""
-    <div style="margin-bottom: 2rem;">
-        <h1 style="color: var(--text-primary); margin-bottom: 0.5rem; font-size: 2.5rem; font-weight: 700;">
-            ✅ Request Approval Workflow
-        </h1>
-        <p style="color: var(--text-secondary); font-size: 1.1rem;">
-            Review, edit, and approve AI-generated responses before they're posted
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
 
-    # --- Filter & Sort Options ---
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>🔍 Filter & Sort</h2>", unsafe_allow_html=True)
+def _select_request(visible: List[Dict[str, Any]], waiting: int) -> Dict[str, Any]:
+    """List the queue and return the selected request, which is the first one after each decision."""
+    shown = {request["id"]: request for request in visible[:PAGE_SIZE]}
+    if st.session_state.get("queue_selection") not in shown:
+        st.session_state.queue_selection = next(iter(shown))
 
-    col1, col2, col3 = st.columns(3)
+    def summary(request: Dict[str, Any]) -> str:
+        urgency = (request.get("urgency") or "").capitalize()
+        urgency = f":red[**{urgency}**]" if urgency in ("Critical", "High") else urgency
+        confidence = f"{(request.get('agent_confidence') or 0) * 100:.0f}%"
+        return " \u00b7 ".join(part for part in (urgency, request.get("intent"), confidence) if part)
 
-    with col1:
-        sort_option = st.selectbox(
-            "Sort by",
-            options=["newest", "oldest", "confidence_high", "confidence_low"],
-            format_func=lambda x: {
-                "newest": "Newest First",
-                "oldest": "Oldest First",
-                "confidence_high": "Highest Confidence",
-                "confidence_low": "Lowest Confidence"
-            }[x],
-            key="sort_option_selectbox"
+    label(f"{len(shown)} of {waiting} waiting")
+    chosen = st.radio(
+        "Waiting replies",
+        list(shown),
+        key="queue_selection",
+        format_func=lambda request_id: escape_markdown(shown[request_id]["post_title"] or "Untitled"),
+        captions=[summary(request) for request in shown.values()],
+        label_visibility="collapsed",
+    )
+    return shown[chosen]
+
+
+def _render_request(request: Dict[str, Any]) -> None:
+    label("Incoming question")
+    title = cell(request["post_title"] or "Untitled")
+    st.html(f'<h2 class="oca-title">{title}</h2>')
+    show_tags(request_tags(request))
+    if request.get("post_content"):
+        prose(request["post_content"])
+    origin = "sample question" if request.get("is_demo") else f"r/{request['subreddit']}"
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(
+            escape_markdown(f"u/{request.get('post_author') or 'unknown'}, {origin}, ")
+            + format_timestamp(request["created_at"]).lower()
         )
+        if (request.get("post_url") or "").startswith("https://"):
+            st.link_button("View original post", request["post_url"], type="tertiary", size="small")
 
-    with col2:
-        subreddit_options = ["all"] + monitored_subs
-        subreddit_filter = st.selectbox(
-            "Filter by Subreddit",
-            options=subreddit_options,
-            format_func=lambda x: "All Subreddits" if x == "all" else f"r/{x}",
-            key="subreddit_filter_selectbox"
+    for flag in parse_json_list(request.get("moderation_flags")):
+        message = flag.get("message", "Flagged") if isinstance(flag, dict) else str(flag)
+        secret = isinstance(flag, dict) and flag.get("type") == "secret"
+        notice(message, "bad" if secret else "warn")
+
+    draft_column, source_column = wrapping_columns("review", [3, 2], gap="medium")
+    with draft_column:
+        _render_draft(request)
+    with source_column, st.container(key=f"sources_{request['id']}", gap="small"):
+        _render_sources(request)
+
+
+def _render_draft(request: Dict[str, Any]) -> None:
+    request_id = request["id"]
+    drafted = request.get("drafted_reply") or ""
+    label("Drafted reply (editable)")
+    reply = st.text_area(
+        "Drafted reply",
+        value=drafted,
+        height=280,
+        key=f"reply_{request_id}",
+        label_visibility="collapsed",
+        persist_state="session",  # keep unfinished edits while other questions are open
+    )
+    edited = reply.strip() != drafted.strip()
+    details = [f"Drafted by: {request.get('draft_source') or 'unknown'}"]
+    if request.get("processing_time") is not None:
+        details.append(format_processing_time(request["processing_time"]))
+    # Always one line, so the buttons below don't move while someone is reaching for them.
+    st.caption("Edited by you, not approved yet" if edited else escape_markdown(", ".join(details)))
+    _render_actions(request, reply, edited)
+
+
+def _render_sources(request: Dict[str, Any]) -> None:
+    citations = parse_citations(request.get("citations"))
+    low = confidence_band(request.get("agent_confidence")) == "low"
+    label("Closest docs, weak match" if low else "Sources")
+    show_tags(confidence_tag(request.get("agent_confidence"), " of the question covered"))
+    if not citations:
+        st.caption("No supporting documentation was found. Check this reply carefully.")
+        return
+    for position, citation in enumerate(citations):
+        if "content" not in citation:  # rows created before sources were stored with excerpts
+            st.caption(escape_markdown(citation.get("title") or "Unknown source"))
+            continue
+        lines = f"lines {citation['start_line']}\u2013{citation['end_line']}"
+        with st.expander(f"{citation['file']}, {lines}", expanded=position == 0 and not low):
+            st.caption(f"{escape_markdown(citation['section'])}, match {citation['score']:.2f}")
+            st.code(citation["content"], language=None, wrap_lines=True)
+
+
+def _render_actions(request: Dict[str, Any], reply: str, edited: bool) -> None:
+    """One bar with every decision.
+
+    Labels, styles and order never react to typing. Leaving the text box reruns the page, and a
+    button that changed at that moment would swallow the click that caused it.
+    """
+    request_id = request["id"]
+    simulated = is_dry_run() or request.get("is_demo")
+    with st.container(horizontal=True, key=f"actions_{request_id}", gap="small"):
+        approve = st.button("Approve" if simulated else "Approve & Post", key=f"approve_{request_id}", type="primary")
+        edit_approve = st.button(
+            "Edit & Approve" if simulated else "Edit, Approve & Post", key=f"edit_approve_{request_id}"
         )
-
-        # 🔥 Show live subreddit data when specific subreddit selected
-        if subreddit_filter != "all":
-            st.markdown(f"### 🔥 Trending in r/{subreddit_filter}")
-            reddit_data = get_subreddit_data(subreddit_filter, limit=1)
-            if isinstance(reddit_data, dict) and reddit_data.get("error"):
-                st.error(f"Error fetching subreddit: {reddit_data['error']}")
-            else:
-                for post in reddit_data:
-                    st.markdown(
-                        f"- [{post['title']}]({post['url']}) (👍 {post['score']} | u/{post['author']})"
-                    )
-
-    with col3:
-        confidence_filter = st.selectbox(
-            "Confidence Level",
-            options=["all", "high", "medium", "low"],
-            format_func=lambda x: {
-                "all": "All Confidence Levels",
-                "high": "High (>80%)",
-                "medium": "Medium (60-80%)",
-                "low": "Low (<60%)"
-            }[x],
-            key="confidence_filter_selectbox"
-        )
-
-    # --- Manual fetch unanswered posts ---
-    fetch_col1, _, _ = st.columns(3)
-    with fetch_col1:
-        fetch_button = st.button("📥 Fetch New Unanswered", use_container_width=True, key="fetch_unanswered_btn")
-
-    if fetch_button:
-        target_subreddit = subreddit_filter if subreddit_filter != "all" else None
-        if target_subreddit:
-            # Just ingest queries without generating answers
-            new_requests = ingest_unanswered_queries(target_subreddit, limit=1)
-            if new_requests:
-                st.success(f"Fetched {len(new_requests)} new unanswered queries from r/{target_subreddit}!")
-                # Append them to filtered_requests dynamically without waiting for rerun
-                pending_requests.extend(new_requests)
-                filtered_requests = apply_filters(pending_requests, subreddit_filter, confidence_filter, sort_option)
-            else:
-                st.warning("No new unanswered queries found.")
-        else:
-            st.warning("Please select a specific subreddit to fetch new queries.")
-        st.rerun()
-
-    # Get pending requests
-# Get pending requests first
-    pending_requests = db.get_pending_requests()
-    filtered_requests = apply_filters(pending_requests, subreddit_filter, confidence_filter, sort_option)
-
-    # Show summary stats
-    col1, col2, col3, col4 = st.columns(4)
-    with col1:
-        st.metric("Pending Reviews", len(pending_requests))
-    with col2:
-        high_confidence = sum(1 for r in pending_requests if r.get('agent_confidence', 0) >= 0.8)
-        st.metric("High Confidence", high_confidence)
-    with col3:
-        avg_confidence = sum(r.get('agent_confidence', 0) for r in pending_requests) / max(len(pending_requests), 1)
-        st.metric("Avg Confidence", f"{avg_confidence*100:.1f}%")
-    with col4:
-        total_citations = sum(len(parse_citations(r.get('citations', '[]'))) for r in pending_requests)
-        st.metric("Total Citations", total_citations)
-
-    # Bulk actions
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>⚡ Bulk Actions</h2>", unsafe_allow_html=True)
-    col1, col2, col3, col4 = st.columns(4)
-
-    with col1:
-        if st.button("✅ Approve All High Confidence", use_container_width=True, key="bulk_approve_btn"):
-            high_conf_requests = [r for r in filtered_requests if r.get('agent_confidence', 0) >= 0.8]
-            success_count = 0
-            for req in high_conf_requests:
-                res = agent_integration.approve_request(req['id'], req.get('drafted_reply', ''), post_to_reddit=True)
-                if res.get('status') in ["success", "dry_run"]:
-                    success_count += 1
-            st.success(f"Approved {success_count} high confidence requests!")
-            st.rerun()
-
-    with col2:
-        if st.button("⏭️ Skip Low Confidence", use_container_width=True, key="bulk_skip_btn"):
-            st.info("Low confidence requests moved to review queue")
-    with col3:
-        if st.button("🔄 Refresh Queue", use_container_width=True, key="refresh_queue_btn"):
-            st.rerun()
-    with col4:
-        if st.button("📤 Export Pending", use_container_width=True, key="export_pending_btn"):
-            st.success("Pending requests exported to CSV!")
-
-    # Individual request reviews
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📝 Review Queue</h2>", unsafe_allow_html=True)
-
-    if filtered_requests:
-        st.markdown(f"<p style='color: var(--text-secondary); margin-bottom: 1rem;'>Showing {len(filtered_requests)} of {len(pending_requests)} requests</p>", unsafe_allow_html=True)
-        for i, request in enumerate(filtered_requests):
-            render_request_review(request, db, i)
-    else:
-        st.info("No requests match your current filters.")
+        with st.popover("Reject", key=f"reject_menu_{request_id}"):
+            reason = st.text_input("What was wrong? (optional)", key=f"reason_{request_id}")
+            if st.button("Reject reply", key=f"reject_{request_id}", width="stretch"):
+                _reject(request_id, reason)
+    if edit_approve and not edited:
+        notice("The reply hasn't changed. Edit it above first, or choose Approve to accept it as drafted.", "warn")
+    elif approve or edit_approve:
+        _approve(request_id, reply)
+    st.caption(
+        "Approves the text exactly as shown. "
+        + ("Simulated: nothing is sent to Reddit." if simulated else "It is posted to Reddit straight away.")
+    )
 
 
-def apply_filters(requests, subreddit_filter, confidence_filter, sort_option):
-    filtered = requests.copy()
-
-    if subreddit_filter != "all":
-        filtered = [r for r in filtered if r['subreddit'] == subreddit_filter]
-
-    if confidence_filter == "high":
-        filtered = [r for r in filtered if r.get('agent_confidence', 0) >= 0.8]
-    elif confidence_filter == "medium":
-        filtered = [r for r in filtered if 0.6 <= r.get('agent_confidence', 0) < 0.8]
-    elif confidence_filter == "low":
-        filtered = [r for r in filtered if r.get('agent_confidence', 0) < 0.6]
-
-    if sort_option == "newest":
-        filtered.sort(key=lambda x: x['created_at'], reverse=True)
-    elif sort_option == "oldest":
-        filtered.sort(key=lambda x: x['created_at'])
-    elif sort_option == "confidence_high":
-        filtered.sort(key=lambda x: x.get('agent_confidence', 0), reverse=True)
-    elif sort_option == "confidence_low":
-        filtered.sort(key=lambda x: x.get('agent_confidence', 0))
-
-    return filtered
+def _approve(request_id: str, reply: str) -> None:
+    result = approval_workflow.approve_request(request_id, edited_reply=reply)
+    if not result["success"]:
+        st.error(result["error"])
+        return
+    action = "Posted to Reddit" if result["reddit_posted"] else result["message"]
+    _finish(f"Approved. {action}." + (" Your edit was saved in the audit log." if result["edited"] else ""))
 
 
-def render_request_review(request, db, index):
-    """Render individual request review card with on-demand answer generation"""
-    with st.expander(
-        f"📝 {request.get('post_title', 'No Title')[:80]}{'...' if len(request.get('post_title', '')) > 80 else ''} "
-        f"• r/{request.get('subreddit', 'Unknown')} • {format_confidence_score(request.get('agent_confidence'))}",
-        expanded=(index == 0)
-    ):
-        # Metadata
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            st.markdown(f"**📅 Created:** {format_timestamp(request.get('created_at'))}")
-            st.markdown(f"**👤 Author:** u/{request.get('post_author', 'Unknown')}")
-        with col2:
-            st.markdown(f"**🏷️ Subreddit:** r/{request.get('subreddit', 'Unknown')}")
-            st.markdown(f"**🎯 Confidence:** {format_confidence_score(request.get('agent_confidence'))}")
-        with col3:
-            processing_time = format_processing_time(request.get('processing_time'))
-            st.markdown(f"**⏱️ Processing:** {processing_time}")
-            moderation_score = request.get("moderation_score") or 0.0
-            mod_color = "🟢" if moderation_score < 0.3 else "🟡" if moderation_score < 0.7 else "🔴"
-            st.markdown(f"**🛡️ Safety:** {mod_color} {moderation_score*100:.0f}%")
-
-        # Original post
-        st.markdown("### 📝 Original Question")
-        st.markdown(f"""
-        <div style="padding: 1rem; background: var(--bg-secondary); border-radius: 8px; border-left: 3px solid var(--primary-color); margin: 1rem 0;">
-            <strong>Title:</strong> {request.get('post_title', 'No Title')}<br><br>
-            <strong>Content:</strong><br>
-            {request.get('post_content', 'No content available') or 'No content available'}
-        </div>
-        """, unsafe_allow_html=True)
-
-        if request.get('post_url'):
-            st.markdown(f"[🔗 View on Reddit]({request['post_url']})")
-
-        # AI-generated response area
-        st.markdown("### 🤖 AI-Generated Response")
-        citations = parse_citations(request.get('citations', '[]'))
-        if citations:
-            st.markdown("**📚 Sources Used:**")
-            for citation in citations:
-                st.markdown(f"- {citation.get('title', 'Unknown source')}")
-
-        # Show drafted reply if exists
-        drafted_reply = request.get('drafted_reply', '')
-        edited_reply = st.text_area(
-            "Response (edit if needed):",
-            value=drafted_reply,
-            height=200,
-            key=f"reply_{request.get('id')}"
-        )
-
-        if moderation_score > 0.5:
-            st.warning("⚠️ This response may need additional review due to moderation flags.")
-
-        # Extra context from subreddit
-        st.markdown(f"### 🔗 Context from r/{request.get('subreddit', 'Unknown')}")
-        reddit_data = get_subreddit_data(request.get('subreddit', ''), limit=1)
-        if isinstance(reddit_data, dict) and reddit_data.get("error"):
-            st.error(f"Error fetching subreddit: {reddit_data['error']}")
-        else:
-            for post in reddit_data or []:
-                st.markdown(f"- [{post.get('title', 'No Title')}]({post.get('url', '#')}) "
-                            f"(👍 {post.get('score', 0)} | u/{post.get('author', 'Unknown')})")
-
-        # Action buttons
-        col1, col2, col3, col4, col5 = st.columns(5)
-        with col1:
-            if st.button("✅ Approve", key=f"approve_{request.get('id')}", use_container_width=True):
-                final_reply = sanitize_input(edited_reply)
-                result = agent_integration.approve_request(
-                    request.get('id'),
-                    final_reply,
-                    post_to_reddit=True
-                )
-                status = result.get('status')
-                if status in ["success", "dry_run"]:
-                    st.success(f"✅ Approved! {result.get('message', '')}")
-                else:
-                    st.warning(f"Approved locally, but posting failed: {result.get('message', 'Unknown error')}")
-                st.rerun()
-
-        with col2:
-            if st.button("❌ Reject", key=f"reject_{request.get('id')}", use_container_width=True):
-                feedback = st.text_input(f"Rejection reason (optional):", key=f"feedback_{request.get('id')}")
-                result = agent_integration.reject_request(request.get('id'), feedback)
-                if result.get('status') == 'success':
-                    st.error("❌ Request rejected")
-                else:
-                    st.error(f"❌ Failed to reject: {result.get('message', 'Unknown error')}")
-                st.rerun()
-
-        with col3:
-            if st.button("⏳ Defer", key=f"defer_{request.get('id')}", use_container_width=True):
-                db.log_user_action('defer', request.get('id'), 'admin')
-                st.info("⏳ Request deferred for later review")
-
-        with col4:
-            if st.button("🔍 Details", key=f"details_{request.get('id')}", use_container_width=True):
-                with st.expander("🔍 Detailed Information", expanded=True):
-                    st.json({
-                        'request_id': request.get('id'),
-                        'timestamp': request.get('created_at'),
-                        'processing_time': request.get('processing_time'),
-                        'confidence': request.get('agent_confidence'),
-                        'moderation_flags': json.loads(request.get('moderation_flags', '[]')),
-                        'citations': citations
-                    })
-
-        # --- NEW: Generate Answer Button ---
-        with col5:
-            if st.button("💡 Generate Answer", key=f"generate_{request.get('id')}", use_container_width=True):
-                # Generate draft only for this request
-                draft = generate_draft_with_groq(request.get('post_title') + "\n\n" + (request.get('post_content') or ""))
-                db.update_request_draft(request.get('id'), draft)
-                st.success("💡 Draft generated! Edit if needed.")
-                st.rerun()
-
-def render_request_summary(request):
-    """Render summary of completed request"""
-    status_color = {
-        'approved': '#10b981',
-        'rejected': '#ef4444'
-    }.get(request['status'], '#6366f1')
-
-    st.markdown(f"""
-    <div style="padding: 1rem; margin: 1rem 0; background: var(--bg-card); border-radius: 8px; border-left: 3px solid {status_color};">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-            <strong style="color: var(--text-primary);">{request['post_title'][:100]}{'...' if len(request['post_title']) > 100 else ''}</strong>
-            {create_status_badge(request['status'])}
-        </div>
-        <div style="color: var(--text-secondary); font-size: 0.9rem;">
-            r/{request['subreddit']} • {format_timestamp(request['created_at'])} • {format_confidence_score(request.get('agent_confidence'))}
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
+def _reject(request_id: str, reason: str) -> None:
+    result = approval_workflow.reject_request(request_id, reason)
+    if not result["success"]:
+        st.error(result["error"])
+        return
+    _finish("Rejected, and added to the Missing Docs Report.")
 
 
-if __name__ == "__main__":
-    render_approval_page()
+def _finish(message: str) -> None:
+    st.session_state.approval_flash = message
+    st.session_state.pop("focus_request", None)
+    st.rerun()

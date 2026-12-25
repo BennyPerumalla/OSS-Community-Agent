@@ -57,7 +57,7 @@ class ProjectStatusChecker:
             "settings": "src/oss_community_agent/ui/pages/settings.py",
             "helpers": "src/oss_community_agent/ui/utils/helpers.py",
             "agent_integration": "src/oss_community_agent/ui/utils/agent_integration.py",
-            "css_styles": "src/oss_community_agent/ui/assets/styles/main.css"
+            "styles": "src/oss_community_agent/ui/styles.py"
         }
         
         results = {}

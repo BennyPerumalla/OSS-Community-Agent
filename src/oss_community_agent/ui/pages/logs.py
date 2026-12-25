@@ -1,487 +1,257 @@
-# apps/ui/pages/logs.py
+"""Logs and analytics: the audit trail, and a searchable history of every request."""
 
-import streamlit as st
+from __future__ import annotations
+
+import json
+from collections import Counter
+from datetime import datetime, timedelta
+from typing import Any, Dict, List
+
 import pandas as pd
-from datetime import datetime, timedelta, date
-import sys
-import os
-import plotly.graph_objects as go
-import plotly.express as px
+import streamlit as st
 
-# Add parent directories to path for imports
-parent_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if parent_dir not in sys.path:
-    sys.path.insert(0, parent_dir)
-
-from utils.database import DatabaseManager
-from utils.helpers import (
-    format_timestamp, create_status_badge, format_confidence_score,
-    export_data_to_json, get_chart_colors, truncate_text
+from oss_community_agent.ui import charts
+from oss_community_agent.ui.components import (
+    Column,
+    cell,
+    confidence_tag,
+    empty_state,
+    kpis,
+    label,
+    page_header,
+    prose,
+    section,
+    status_tag,
+    table,
+    wrapping_columns,
 )
+from oss_community_agent.ui.styles import CHART
+from oss_community_agent.ui.utils.approval_workflow import approval_workflow
+from oss_community_agent.ui.utils.helpers import escape_markdown, format_processing_time, format_timestamp
 
-def render_logs_page():
-    """Render the comprehensive logs and filtering page"""
-    
-    # Initialize database
-    db = DatabaseManager()
-    
-    # Page header
-    st.markdown("""
-    <div style="margin-bottom: 2rem;">
-        <h1 style="color: var(--text-primary); margin-bottom: 0.5rem; font-size: 2.5rem; font-weight: 700;">
-            📊 Request Logs & Analytics
-        </h1>
-        <p style="color: var(--text-secondary); font-size: 1.1rem;">
-            Search, filter, and analyze all agent requests with detailed insights
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
-    
-    # Advanced filters section
-    render_filters_section(db)
-    
-    # Apply filters and get data
-    filtered_data = get_filtered_data(db)
-    
-    # Summary statistics for filtered data
-    render_summary_stats(filtered_data)
-    
-    # Charts and visualizations
-    render_analytics_charts(filtered_data)
-    
-    # Detailed data table
-    render_data_table(filtered_data, db)
+ACTION_LABELS = {
+    "draft_generated": "Drafted a reply",
+    "request_approved": "Approved",
+    "approve": "Approved",
+    "request_rejected": "Rejected",
+    "reject": "Rejected",
+    "post_failed": "Posting failed",
+}
+STATUSES = ["pending", "approved", "rejected", "processing"]
+SORTS = {
+    "created_at": "Date created",
+    "status": "Status",
+    "subreddit": "Subreddit",
+    "agent_confidence": "Confidence",
+    "moderation_score": "Moderation risk",
+}
+PAGE_SIZE = 25
 
-def render_filters_section(db):
-    """Render the advanced filters section"""
-    
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>🔍 Advanced Filters</h2>", unsafe_allow_html=True)
-    
-    with st.expander("🎛️ Filter Options", expanded=True):
-        col1, col2, col3, col4 = st.columns(4)
-        
-        with col1:
-            # Date range filter
-            st.markdown("**📅 Date Range**")
-            date_range = st.date_input(
-                "Select date range:",
-                value=(datetime.now().date() - timedelta(days=30), datetime.now().date()),
-                key="date_range"
-            )
-        
-        with col2:
-            # Status filter
-            st.markdown("**📋 Status**")
-            status_options = ['All', 'pending', 'approved', 'rejected', 'processing']
-            selected_status = st.multiselect(
-                "Filter by status:",
-                options=status_options[1:],  # Exclude 'All' from options
-                default=[],
-                key="status_filter"
-            )
-            if not selected_status:
-                selected_status = status_options[1:]  # Default to all if none selected
-        
-        with col3:
-            # Subreddit filter
-            st.markdown("**🏷️ Subreddit**")
-            all_requests = db.get_requests_by_filter({'limit': 1000})
-            unique_subreddits = list(set(r['subreddit'] for r in all_requests if r['subreddit']))
-            
-            selected_subreddits = st.multiselect(
-                "Filter by subreddit:",
-                options=unique_subreddits,
-                default=[],
-                key="subreddit_filter"
-            )
-        
-        with col4:
-            # Confidence range filter
-            st.markdown("**🎯 Confidence Range**")
-            confidence_range = st.slider(
-                "Confidence level:",
-                min_value=0.0,
-                max_value=1.0,
-                value=(0.0, 1.0),
-                step=0.1,
-                key="confidence_range"
-            )
-        
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            # Search text filter
-            search_term = st.text_input(
-                "🔍 Search in titles and content:",
-                placeholder="Enter keywords...",
-                key="search_term"
-            )
-        
-        with col2:
-            # Author filter
-            authors = list(set(r.get('post_author', '') for r in all_requests if r.get('post_author')))
-            selected_authors = st.multiselect(
-                "👤 Filter by author:",
-                options=authors,
-                default=[],
-                key="author_filter"
-            )
-        
-        with col3:
-            # Moderation score filter
-            moderation_threshold = st.slider(
-                "🛡️ Max moderation score:",
-                min_value=0.0,
-                max_value=1.0,
-                value=1.0,
-                step=0.1,
-                key="moderation_threshold"
-            )
 
-def get_filtered_data(db):
-    """Apply all filters and return filtered data"""
-    
-    # Build filter dictionary
-    filters = {}
-    
-    # Date range
-    if len(st.session_state.get('date_range', [])) == 2:
-        date_from, date_to = st.session_state.date_range
-        filters['date_from'] = date_from.strftime('%Y-%m-%d')
-        filters['date_to'] = (date_to + timedelta(days=1)).strftime('%Y-%m-%d')  # Include full day
-    
-    # Get all requests with date filter
-    filters['limit'] = 5000  # Large limit for comprehensive analysis
-    all_requests = db.get_requests_by_filter(filters)
-    
-    # Apply additional filters
-    filtered_requests = []
-    
-    for request in all_requests:
-        # Status filter
-        if st.session_state.get('status_filter') and request['status'] not in st.session_state.status_filter:
-            continue
-        
-        # Subreddit filter
-        if st.session_state.get('subreddit_filter') and request['subreddit'] not in st.session_state.subreddit_filter:
-            continue
-        
-        # Confidence filter
-        confidence = request.get('agent_confidence', 0)
-        conf_min, conf_max = st.session_state.get('confidence_range', (0.0, 1.0))
-        if not (conf_min <= confidence <= conf_max):
-            continue
-        
-        # Search term filter
-        search_term = st.session_state.get('search_term', '').lower()
-        if search_term:
-            searchable_text = f"{request.get('post_title', '')} {request.get('post_content', '')}".lower()
-            if search_term not in searchable_text:
-                continue
-        
-        # Author filter
-        if st.session_state.get('author_filter') and request.get('post_author') not in st.session_state.author_filter:
-            continue
-        
-        # Moderation score filter
-        moderation_score = request.get('moderation_score', 0)
-        if moderation_score is not None and moderation_score > st.session_state.get('moderation_threshold', 1.0):
-            continue
-        
-        filtered_requests.append(request)
-    
-    return filtered_requests
+def render_logs_page() -> None:
+    """Render the audit trail and the searchable request history."""
+    db = approval_workflow.db
+    page_header("Logs & Analytics")
+    audit_tab, requests_tab = st.tabs(["Audit log", "Requests & analytics"])
+    with audit_tab:
+        render_audit_trail(db, limit=200, download=True)
+    with requests_tab:
+        _render_filters(db.get_requests_by_filter({"limit": 1000}))
+        requests = _filtered_requests(db)
+        if not requests:
+            empty_state("No requests match", "Widen the date range or clear a filter.")
+            return
+        _render_summary(requests)
+        _render_charts(requests)
+        _render_request_log(requests)
 
-def render_summary_stats(filtered_data):
-    """Render summary statistics for filtered data"""
-    
-    if not filtered_data:
-        st.warning("No data matches your current filters.")
+
+# ------------------------------------------------------------------ audit log
+
+
+def _describe_action(action: Dict[str, Any]) -> str:
+    """Summarise the recorded details of one audit entry."""
+    data = json.loads(action["action_data"] or "{}")
+    kind = action["action_type"]
+    if kind == "draft_generated":
+        parts = [f"{(data.get('confidence') or 0) * 100:.0f}% confidence"]
+        if data.get("sources"):
+            parts.append(f"from {data['sources'][0]}")
+        if data.get("flags"):
+            parts.append(f"{len(data['flags'])} moderation flag(s)")
+        return ", ".join(parts)
+    if kind in ("request_approved", "approve"):
+        posted = "posted to Reddit" if data.get("posted") else "simulated, not posted"
+        return ("edited first, " if data.get("edited") else "") + posted
+    return data.get("feedback") or data.get("reason") or data.get("error") or ""
+
+
+def render_audit_trail(db: Any, limit: int = 50, download: bool = False) -> None:
+    """Render recorded actions, newest first."""
+    actions = db.get_user_actions(limit=limit)
+    if not actions:
+        empty_state("No activity yet", "Run a sample question from the Dashboard to create the first entry.")
         return
-    
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📈 Filtered Results Summary</h2>", unsafe_allow_html=True)
-    
-    col1, col2, col3, col4, col5 = st.columns(5)
-    
-    with col1:
-        st.metric("Total Requests", len(filtered_data))
-    
-    with col2:
-        approved = sum(1 for r in filtered_data if r['status'] == 'approved')
-        st.metric("Approved", approved)
-    
-    with col3:
-        rejected = sum(1 for r in filtered_data if r['status'] == 'rejected')
-        st.metric("Rejected", rejected)
-    
-    with col4:
-        pending = sum(1 for r in filtered_data if r['status'] == 'pending')
-        st.metric("Pending", pending)
-    
-    with col5:
-        if filtered_data:
-            avg_confidence = sum(r.get('agent_confidence', 0) for r in filtered_data) / len(filtered_data)
-            st.metric("Avg Confidence", f"{avg_confidence*100:.1f}%")
-        else:
-            st.metric("Avg Confidence", "N/A")
-
-def render_analytics_charts(filtered_data):
-    """Render analytics charts for filtered data"""
-    
-    if not filtered_data:
-        return
-    
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📊 Visual Analytics</h2>", unsafe_allow_html=True)
-    
-    # Convert to DataFrame for easier plotting
-    df = pd.DataFrame(filtered_data)
-    df['created_at'] = pd.to_datetime(df['created_at'])
-    df['date'] = df['created_at'].dt.date
-    
-    col1, col2 = st.columns(2)
-    
-    with col1:
-        # Status distribution pie chart
-        status_counts = df['status'].value_counts()
-        
-        fig_pie = go.Figure(data=[go.Pie(
-            labels=status_counts.index,
-            values=status_counts.values,
-            hole=0.4,
-            textfont_size=12,
-            marker=dict(colors=[
-                get_chart_colors()['success'] if status == 'approved' 
-                else get_chart_colors()['error'] if status == 'rejected'
-                else get_chart_colors()['warning'] if status == 'pending'
-                else get_chart_colors()['info']
-                for status in status_counts.index
-            ])
-        )])
-        
-        fig_pie.update_layout(
-            title="Status Distribution",
-            title_font=dict(size=16, color='#1e293b'),
-            height=350,
-            margin=dict(l=0, r=0, t=40, b=0)
-        )
-        
-        st.plotly_chart(fig_pie, use_container_width=True)
-    
-    with col2:
-        # Confidence score histogram
-        confidence_scores = [r.get('agent_confidence', 0) * 100 for r in filtered_data]
-        
-        fig_hist = go.Figure(data=[go.Histogram(
-            x=confidence_scores,
-            nbinsx=20,
-            marker_color=get_chart_colors()['primary'],
-            opacity=0.7
-        )])
-        
-        fig_hist.update_layout(
-            title="Confidence Score Distribution",
-            title_font=dict(size=16, color='#1e293b'),
-            xaxis_title="Confidence Score (%)",
-            yaxis_title="Count",
-            height=350,
-            margin=dict(l=0, r=0, t=40, b=0)
-        )
-        
-        st.plotly_chart(fig_hist, use_container_width=True)
-    
-    # Timeline chart
-    if len(df) > 1:
-        daily_counts = df.groupby('date').agg({
-            'id': 'count',
-            'status': lambda x: (x == 'approved').sum()
-        }).rename(columns={'id': 'total_requests', 'status': 'approved_requests'})
-        daily_counts['approval_rate'] = (daily_counts['approved_requests'] / daily_counts['total_requests'] * 100).fillna(0)
-        
-        fig_timeline = go.Figure()
-        
-        # Add total requests
-        fig_timeline.add_trace(go.Scatter(
-            x=daily_counts.index,
-            y=daily_counts['total_requests'],
-            mode='lines+markers',
-            name='Total Requests',
-            line=dict(color=get_chart_colors()['primary'], width=3),
-            yaxis='y'
-        ))
-        
-        # Add approval rate on secondary y-axis
-        fig_timeline.add_trace(go.Scatter(
-            x=daily_counts.index,
-            y=daily_counts['approval_rate'],
-            mode='lines+markers',
-            name='Approval Rate (%)',
-            line=dict(color=get_chart_colors()['success'], width=3),
-            yaxis='y2'
-        ))
-        
-        fig_timeline.update_layout(
-            title="Request Volume and Approval Rate Over Time",
-            title_font=dict(size=16, color='#1e293b'),
-            xaxis_title="Date",
-            yaxis=dict(title="Total Requests", side='left'),
-            yaxis2=dict(title="Approval Rate (%)", side='right', overlaying='y'),
-            height=400,
-            margin=dict(l=0, r=0, t=40, b=0)
-        )
-        
-        st.plotly_chart(fig_timeline, use_container_width=True)
-    
-    # Subreddit activity
-    if 'subreddit' in df.columns:
-        subreddit_counts = df['subreddit'].value_counts().head(10)
-        
-        fig_bar = go.Figure(data=[go.Bar(
-            x=subreddit_counts.values,
-            y=[f"r/{sub}" for sub in subreddit_counts.index],
-            orientation='h',
-            marker_color=get_chart_colors()['secondary']
-        )])
-        
-        fig_bar.update_layout(
-            title="Top 10 Most Active Subreddits",
-            title_font=dict(size=16, color='#1e293b'),
-            xaxis_title="Number of Requests",
-            height=400,
-            margin=dict(l=0, r=0, t=40, b=0)
-        )
-        
-        st.plotly_chart(fig_bar, use_container_width=True)
-
-def render_data_table(filtered_data, db):
-    """Render detailed data table with export functionality"""
-    
-    if not filtered_data:
-        return
-    
-    st.markdown("<h2 style='margin: 2rem 0 1rem 0; color: var(--text-primary);'>📋 Detailed Request Log</h2>", unsafe_allow_html=True)
-    
-    # Export functionality
-    col1, col2, col3 = st.columns([1, 1, 2])
-    
-    with col1:
-        if st.button("📤 Export to CSV", use_container_width=True):
-            df = pd.DataFrame(filtered_data)
-            csv = df.to_csv(index=False)
-            st.download_button(
-                label="⬇️ Download CSV",
-                data=csv,
-                file_name=f"agent_requests_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv",
-                mime="text/csv"
-            )
-    
-    with col2:
-        if st.button("📤 Export to JSON", use_container_width=True):
-            import json
-            json_data = json.dumps(filtered_data, indent=2, default=str)
-            st.download_button(
-                label="⬇️ Download JSON",
-                data=json_data,
-                file_name=f"agent_requests_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json",
-                mime="application/json"
-            )
-    
-    # Pagination
-    items_per_page = 25
-    total_items = len(filtered_data)
-    total_pages = (total_items + items_per_page - 1) // items_per_page
-    
-    if total_pages > 1:
-        page = st.selectbox(
-            f"Page (showing {min(items_per_page, total_items)} of {total_items} items):",
-            range(1, total_pages + 1)
-        )
-        start_idx = (page - 1) * items_per_page
-        end_idx = min(start_idx + items_per_page, total_items)
-        page_data = filtered_data[start_idx:end_idx]
-    else:
-        page_data = filtered_data[:items_per_page]
-    
-    # Sortable table
-    sort_by = st.selectbox(
-        "Sort by:",
-        options=['created_at', 'status', 'subreddit', 'agent_confidence', 'moderation_score'],
-        format_func=lambda x: {
-            'created_at': 'Date Created',
-            'status': 'Status',
-            'subreddit': 'Subreddit',
-            'agent_confidence': 'Confidence Score',
-            'moderation_score': 'Moderation Score'
-        }[x]
+    entries = [
+        {
+            "When (UTC)": action["timestamp"],
+            "Action": ACTION_LABELS.get(action["action_type"], action["action_type"]),
+            "By": action["user_id"],
+            "Question": action["post_title"] or "",
+            "Details": _describe_action(action),
+        }
+        for action in actions
+    ]
+    table(
+        [Column("When (UTC)", "word"), Column("Action", "word"), Column("By", "word"), Column("Question"), Column("Details")],
+        [
+            [cell(*str(entry["When (UTC)"]).replace("-", "\u2011").split(" ", 1)), *(cell(value or "") for value in list(entry.values())[1:])]
+            for entry in entries
+        ],
     )
-    
-    sort_desc = st.checkbox("Sort descending", value=True)
-    
-    # Sort the page data
-    page_data = sorted(
-        page_data,
-        key=lambda x: x.get(sort_by, 0),
-        reverse=sort_desc
-    )
-    
-    # Render table
-    for request in page_data:
-        with st.expander(
-            f"📝 {truncate_text(request['post_title'], 80)} • r/{request['subreddit']} • {format_timestamp(request['created_at'])}",
-            expanded=False
-        ):
-            col1, col2, col3 = st.columns(3)
-            
-            with col1:
-                st.markdown(f"**ID:** `{request['id']}`")
-                st.markdown(f"**Status:** {create_status_badge(request['status'])}", unsafe_allow_html=True)
-                st.markdown(f"**Created:** {format_timestamp(request['created_at'])}")
-                st.markdown(f"**Author:** u/{request.get('post_author', 'Unknown')}")
-            
-            with col2:
-                st.markdown(f"**Subreddit:** r/{request['subreddit']}")
-                st.markdown(f"**Confidence:** {format_confidence_score(request.get('agent_confidence'))}")
-                
-                moderation_score = request.get('moderation_score', 0)
-                mod_color = "🟢" if moderation_score < 0.3 else "🟡" if moderation_score < 0.7 else "🔴"
-                st.markdown(f"**Moderation:** {mod_color} {moderation_score*100:.0f}%")
-                
-                if request.get('processing_time'):
-                    st.markdown(f"**Processing:** {request['processing_time']:.2f}s")
-            
-            with col3:
-                if request.get('post_url'):
-                    st.markdown(f"[🔗 View on Reddit]({request['post_url']})")
-                
-                if request.get('human_feedback'):
-                    st.markdown(f"**Feedback:** {truncate_text(request['human_feedback'], 50)}")
-                
-                # Quick actions
-                if request['status'] == 'pending':
-                    action_col1, action_col2 = st.columns(2)
-                    with action_col1:
-                        if st.button("✅ Approve", key=f"approve_log_{request['id']}"):
-                            db.update_request_status(request['id'], 'approved', request.get('drafted_reply'))
-                            st.success("Approved!")
-                            st.rerun()
-                    
-                    with action_col2:
-                        if st.button("❌ Reject", key=f"reject_log_{request['id']}"):
-                            db.update_request_status(request['id'], 'rejected')
-                            st.error("Rejected!")
-                            st.rerun()
-            
-            # Show content in expandable sections
-            if request.get('post_content'):
-                with st.expander("📖 Original Content"):
-                    st.text(request['post_content'])
-            
-            if request.get('drafted_reply'):
-                with st.expander("🤖 AI Response"):
-                    st.text(request['drafted_reply'])
-            
-            if request.get('final_reply') and request['final_reply'] != request.get('drafted_reply'):
-                with st.expander("✏️ Final Reply"):
-                    st.text(request['final_reply'])
+    if download:
+        csv = pd.DataFrame(entries).to_csv(index=False)
+        st.download_button("Download audit log as CSV", csv, "audit-log.csv", "text/csv")
 
-if __name__ == "__main__":
-    render_logs_page()
+
+# ------------------------------------------------------------- request history
+
+
+def _render_filters(known: List[Dict[str, Any]]) -> None:
+    search, status, dates = wrapping_columns("filters_logs", 3)
+    search.text_input("Search questions", placeholder="Words in the title or body", key="search_term")
+    status.multiselect("Status", STATUSES, key="status_filter", format_func=str.capitalize, placeholder="Any")
+    today = datetime.now().date()
+    dates.date_input("Dates", value=(today - timedelta(days=30), today), key="date_range")
+    with st.expander("More filters", type="compact"):
+        subreddit, author, confidence, risk = wrapping_columns("filters_more", 4)
+        subreddit.multiselect(
+            "Subreddit", sorted({r["subreddit"] for r in known if r["subreddit"]}), key="subreddit_filter", placeholder="Any"
+        )
+        author.multiselect(
+            "Author", sorted({r["post_author"] for r in known if r.get("post_author")}), key="author_filter", placeholder="Any"
+        )
+        confidence.slider("Confidence", 0.0, 1.0, (0.0, 1.0), 0.1, key="confidence_range")
+        risk.slider("Highest moderation risk", 0.0, 1.0, 1.0, 0.1, key="moderation_threshold")
+
+
+def _filtered_requests(db: Any) -> List[Dict[str, Any]]:
+    """Apply every filter to the stored requests."""
+    state = st.session_state
+    query: Dict[str, Any] = {"limit": 5000}
+    if len(state.get("date_range", ())) == 2:
+        first, last = state.date_range
+        query["date_from"] = first.strftime("%Y-%m-%d")
+        query["date_to"] = (last + timedelta(days=1)).strftime("%Y-%m-%d")  # include the whole last day
+
+    low, high = state.get("confidence_range", (0.0, 1.0))
+    words = state.get("search_term", "").lower()
+    return [
+        request
+        for request in db.get_requests_by_filter(query)
+        if (not state.get("status_filter") or request["status"] in state.status_filter)
+        and (not state.get("subreddit_filter") or request["subreddit"] in state.subreddit_filter)
+        and (not state.get("author_filter") or request.get("post_author") in state.author_filter)
+        and low <= (request.get("agent_confidence") or 0) <= high
+        and (request.get("moderation_score") or 0) <= state.get("moderation_threshold", 1.0)
+        and words in f"{request.get('post_title') or ''} {request.get('post_content') or ''}".lower()
+    ]
+
+
+def _render_summary(requests: List[Dict[str, Any]]) -> None:
+    count = Counter(request["status"] for request in requests)
+    average = sum(request.get("agent_confidence") or 0 for request in requests) / len(requests)
+    kpis(
+        [
+            ("Requests", f"{len(requests):,}", ""),
+            ("Approved", f"{count['approved']:,}", ""),
+            ("Rejected", f"{count['rejected']:,}", ""),
+            ("Pending", f"{count['pending']:,}", ""),
+            ("Avg confidence", f"{average * 100:.0f}%", ""),
+        ]
+    )
+
+
+def _render_charts(requests: List[Dict[str, Any]]) -> None:
+    frame = pd.DataFrame(requests)
+    frame["date"] = pd.to_datetime(frame["created_at"]).dt.date
+    daily = (
+        frame.groupby("date")["status"]
+        .agg(
+            total_requests="count",
+            approved=lambda statuses: (statuses == "approved").sum(),
+            rejected=lambda statuses: (statuses == "rejected").sum(),
+        )
+        .reset_index()
+    )
+    statuses = {status.capitalize(): total for status, total in Counter(frame["status"]).items()}
+    colours = {status.capitalize(): colour for status, colour in CHART.items()}
+    subreddits = {f"r/{name}": total for name, total in Counter(frame["subreddit"]).most_common(10)}
+
+    left, right = wrapping_columns("charts_time", 2, gap="large")
+    with left:
+        section("Requests per day")
+        st.plotly_chart(charts.daily_status(daily, days=14), width="stretch")
+    with right:
+        section("Approval rate per day")
+        st.plotly_chart(charts.approval_rate(daily), width="stretch")
+    left, right = wrapping_columns("charts_spread", 2, gap="large")
+    with left:
+        section("Confidence")
+        scores = [request.get("agent_confidence") or 0 for request in requests]
+        st.plotly_chart(charts.confidence_histogram(scores), width="stretch")
+    with right:
+        section("Status")
+        st.plotly_chart(charts.ranked_bars(statuses, colours), width="stretch")
+    section("Most active subreddits")
+    st.plotly_chart(charts.ranked_bars(subreddits), width="stretch")
+
+
+def _render_request_log(requests: List[Dict[str, Any]]) -> None:
+    section("Request log")
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        sort_by = st.selectbox("Sort by", list(SORTS), format_func=SORTS.get, width=190)
+        pages = -(-len(requests) // PAGE_SIZE)
+        page = st.selectbox(f"Page, of {pages}", range(1, pages + 1), width=110) if pages > 1 else 1
+        descending = st.checkbox("Descending", value=True)
+        csv = pd.DataFrame(requests).to_csv(index=False)
+        st.download_button("Download CSV", csv, f"agent_requests_{stamp}.csv", "text/csv")
+        exported = json.dumps(requests, indent=2, default=str)
+        st.download_button("Download JSON", exported, f"agent_requests_{stamp}.json", "application/json")
+
+    # Sort everything before cutting it into pages, so page 1 really holds the first results.
+    ordered = sorted(requests, key=lambda r: (r.get(sort_by) is not None, r.get(sort_by) or 0), reverse=descending)
+    log = st.container(gap="xsmall")
+    for request in ordered[(page - 1) * PAGE_SIZE : page * PAGE_SIZE]:
+        title = escape_markdown(request["post_title"] or "Untitled")
+        with log.expander(f"{title} \u00b7 {request['status']} \u00b7 {format_timestamp(request['created_at']).lower()}"):
+            _render_request_details(request)
+
+
+def _render_request_details(request: Dict[str, Any]) -> None:
+    rows = [
+        ("Status", status_tag(request["status"])),
+        ("Confidence", confidence_tag(request.get("agent_confidence"))),
+        ("Moderation risk", cell(f"{(request.get('moderation_score') or 0) * 100:.0f}%")),
+        ("Asked by", cell(f"u/{request.get('post_author') or 'unknown'} in r/{request['subreddit']}")),
+        ("Created (UTC)", cell(request["created_at"])),
+    ]
+    if request.get("processing_time") is not None:
+        rows.append(("Draft time", cell(format_processing_time(request["processing_time"]))))
+    if request.get("human_feedback"):
+        rows.append(("Feedback", cell(request["human_feedback"])))
+    rows.append(("Request ID", cell(request["id"])))
+    table([Column("Field", "word"), Column("Value")], [(cell(name), value) for name, value in rows])
+
+    if (request.get("post_url") or "").startswith("https://"):
+        st.link_button("View on Reddit", request["post_url"], type="tertiary", size="small")
+    if request["status"] == "pending":
+        st.caption("Waiting in the Approval Queue.")
+    texts = [("Question", "post_content"), ("Draft", "drafted_reply")]
+    if request.get("final_reply") and request["final_reply"] != request.get("drafted_reply"):
+        texts.append(("Approved text (edited)", "final_reply"))
+    for name, field in texts:
+        if request.get(field):
+            label(name)
+            prose(request[field])

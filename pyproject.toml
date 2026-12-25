@@ -4,25 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oss-community-agent"
-version = "0.1.0"
-description = "AI agent for OSS community support on Reddit with human-in-the-loop approval"
+version = "2.0.0"
+description = "Human-in-the-loop support agent for open-source maintainers, grounded in project docs"
 readme = "README.md"
 license = {text = "MIT"}
-authors = [{name = "[AUTHOR_NAME]", email = "[AUTHOR_EMAIL]"}]
+authors = [{name = "Benny Perumalla and contributors"}]
 requires-python = ">=3.11"
-dependencies = [
-  "streamlit>=1.28.0","plotly>=5.17.0","pandas>=2.0.0","praw>=7.7.0",
-  "spacy>=3.7.0","beautifulsoup4>=4.12.0","nltk>=3.8.0",
-  "langchain>=0.1.0","langchain-openai>=0.1.0","langchain-community>=0.0.20",
-  "langchain-groq>=0.1.0","chromadb>=0.4.0","sentence-transformers>=2.2.0",
-  "python-dotenv>=1.0.0","requests>=2.31.0","slack-bolt>=1.18.0",
-  "discord.py>=2.3.0","streamlit-option-menu>=0.3.6","streamlit-aggrid>=0.3.4",
-  "psutil>=5.9.0","portia-sdk-python>=0.1.0"
-]
+dynamic = ["dependencies", "optional-dependencies"]
 
-[project.optional-dependencies]
-dev = ["pytest>=7.4","pytest-asyncio","pytest-cov","pytest-mock","black","ruff","mypy","pre-commit"]
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+optional-dependencies.dev = {file = ["requirements-dev.txt"]}
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["oss_community_agent*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+# Kept for reference only: these target the Portia SDK, which is no longer published.
+extend-exclude = ["src/oss_community_agent/_mock", "src/oss_community_agent/agent/portia_enhanced_agent.py"]

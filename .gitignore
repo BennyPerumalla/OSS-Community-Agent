@@ -49,6 +49,7 @@ env_old/
 # Environment variables
 .env
 .env.*
+!.env.example
 
 # OS generated files
 .DS_Store
@@ -59,8 +60,8 @@ desktop.ini
 chroma/
 chroma_db/
 
-# Streamlit cache
-.streamlit/
+# Streamlit secrets (config.toml is shared)
+.streamlit/secrets.toml
 
 # Legacy UI database directory (use data/agent_data.db instead)
 apps/ui/data/

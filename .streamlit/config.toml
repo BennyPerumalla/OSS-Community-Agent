@@ -1,0 +1,43 @@
+[client]
+# The app has its own navigation, so hide Streamlit's automatic one for the pages/ folder.
+showSidebarNavigation = false
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+# Keep these colours in step with src/oss_community_agent/ui/styles.py (a test checks them).
+[theme]
+base = "light"
+primaryColor = "#2B5C86"
+backgroundColor = "#FAFAF8"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#111827"
+borderColor = "#E5E7EB"
+linkColor = "#2B5C86"
+codeBackgroundColor = "#F3F4F1"
+codeTextColor = "#111827"
+greenTextColor = "#166534"
+greenBackgroundColor = "#EAF3EC"
+orangeTextColor = "#8A4B0F"
+orangeBackgroundColor = "#FAF1DE"
+yellowTextColor = "#8A4B0F"
+yellowBackgroundColor = "#FAF1DE"
+grayTextColor = "#374151"
+grayBackgroundColor = "#E3E3DE"
+redTextColor = "#9B1C1C"
+redBackgroundColor = "#FAECEB"
+font = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', Helvetica, Arial, sans-serif"
+codeFont = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+codeFontSize = "0.8rem"
+baseFontSize = 15
+baseRadius = "6px"
+buttonRadius = "6px"
+headingFontSizes = ["1.6rem", "1.2rem", "1.05rem", "1rem", "0.9rem", "0.85rem"]
+headingFontWeights = 600
+showWidgetBorder = true
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#F4F4F1"
+secondaryBackgroundColor = "#FFFFFF"
