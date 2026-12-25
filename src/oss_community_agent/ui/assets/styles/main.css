@@ -473,3 +473,7 @@ header {visibility: hidden;}
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
+
+/* The header is hidden above, but the button that reopens the sidebar lives inside it. */
+[data-testid="stExpandSidebarButton"], [data-testid="stExpandSidebarButton"] * { visibility: visible; }
+.stMainBlockContainer { padding-top: 2.5rem; }

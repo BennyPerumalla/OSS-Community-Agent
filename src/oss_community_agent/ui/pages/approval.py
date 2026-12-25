@@ -104,9 +104,9 @@ def _render_request(request: Dict[str, Any]) -> None:
                 key=f"reply_{request_id}",
                 label_visibility="collapsed",
             )
+            _render_actions(request, reply)
         with source_column:
             _render_sources(request)
-        _render_actions(request, reply)
 
 
 def _render_sources(request: Dict[str, Any]) -> None:
@@ -132,7 +132,7 @@ def _render_actions(request: Dict[str, Any], reply: str) -> None:
     edited = reply.strip() != (request.get("drafted_reply") or "").strip()
     label = ("Approve edited reply" if edited else "Approve") + (" (simulated)" if simulated else " and post to Reddit")
 
-    approve, reject, _ = st.columns([2, 1, 2])
+    approve, reject = st.columns([2, 1])
     if approve.button(label, key=f"approve_{request_id}", type="primary", width="stretch"):
         result = approval_workflow.approve_request(request_id, edited_reply=reply)
         if result["success"]:

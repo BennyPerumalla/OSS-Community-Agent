@@ -335,7 +335,7 @@ class DatabaseManager:
                 'pending_requests': pending,
                 'approval_rate': round(approval_rate, 1),
                 'decided': approval_data['total'],
-                'avg_response_time': round(avg_time, 2),
+                'avg_response_time': avg_time,
                 'top_subreddits': top_subreddits
             }
     

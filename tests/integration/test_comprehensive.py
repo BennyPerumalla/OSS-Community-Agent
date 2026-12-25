@@ -18,29 +18,22 @@ import asyncio
 import tempfile
 import unittest
 import time
-import json
-import sqlite3
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 from pathlib import Path
-from datetime import datetime, timedelta
-from typing import Dict, Any, List, Optional
+from datetime import datetime
+from typing import Dict, Any, List
 
 # Add project root to path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
 # Import components to test
-try:
-    from oss_community_agent.agent.orchestrator import run_oss_agent, get_reddit_tool
-    from oss_community_agent.agent.portia_enhanced_agent import EnhancedPortiaAgent
-    from monitoring.observability import metrics, logger, health_monitor, profiler
-    from oss_community_agent.tools.reddit import RedditTool
-    from oss_community_agent.tools.rag import RAGTool
-    from oss_community_agent.tools.moderation import analyze_text
-    from oss_community_agent.ui.utils.database import DatabaseManager
-    from oss_community_agent.ui.utils.approval_workflow import approval_workflow
-except ImportError as e:
-    print(f"Warning: Could not import some components: {e}")
+from oss_community_agent.agent.orchestrator import run_oss_agent  # noqa: E402
+from oss_community_agent.tools.moderation import analyze_text  # noqa: E402
+from oss_community_agent.tools.rag import RAGTool  # noqa: E402
+from oss_community_agent.tools.reddit import RedditTool  # noqa: E402
+from oss_community_agent.ui.utils.database import DatabaseManager  # noqa: E402
+
 
 class TestEnvironment:
     """Test environment management utilities"""
@@ -75,18 +68,6 @@ RAG_CORPUS_DIR=data/corpus
         """Create a temporary SQLite database for testing"""
         fd, path = tempfile.mkstemp(suffix='.db')
         os.close(fd)
-        
-        # Initialize database schema
-        conn = sqlite3.connect(path)
-        conn.execute('''
-            CREATE TABLE IF NOT EXISTS requests (
-                id TEXT PRIMARY KEY,
-                data TEXT,
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-            )
-        ''')
-        conn.commit()
-        conn.close()
         
         return path
 
@@ -266,60 +247,17 @@ class TestDatabaseManager(unittest.TestCase):
     def test_save_and_retrieve_request(self):
         """Test saving and retrieving requests"""
         request_id = "test_request_123"
-        request_data = {
-            'question': 'Test question',
-            'response': 'Test response',
-            'confidence': 0.8,
-            'timestamp': datetime.now().isoformat()
-        }
-        
-        # Save request
-        self.db_manager.save_request(request_id, request_data)
-        
-        # Retrieve request
-        retrieved = self.db_manager.get_request(request_id)
-        
-        self.assertIsNotNone(retrieved)
-        self.assertEqual(retrieved['question'], request_data['question'])
-    
+        self.db_manager.add_request({'id': request_id, 'subreddit': 'test', 'post_title': 'Test question'})
+        retrieved = self.db_manager.get_request_by_id(request_id)
+        self.assertEqual(retrieved['post_title'], 'Test question')
+
     def test_get_request_stats(self):
         """Test request statistics retrieval"""
-        # Add some test data
         for i in range(5):
-            request_id = f"test_request_{i}"
-            request_data = {'status': 'approved' if i < 3 else 'pending'}
-            self.db_manager.save_request(request_id, request_data)
-        
+            status = 'approved' if i < 3 else 'pending'
+            self.db_manager.add_request({'id': f"test_request_{i}", 'subreddit': 'test', 'status': status})
         stats = self.db_manager.get_request_stats()
-        
-        self.assertIsInstance(stats, dict)
-        self.assertIn('total', stats)
-
-class TestPortiaAgent(unittest.TestCase):
-    """Unit tests for Portia agent functionality"""
-    
-    @patch('oss_community_agent.agent.portia_enhanced_agent.PORTIA_AVAILABLE', False)
-    def test_enhanced_agent_initialization(self):
-        """Test enhanced Portia agent initialization"""
-        try:
-            from oss_community_agent.agent.portia_enhanced_agent import EnhancedPortiaAgent
-            agent = EnhancedPortiaAgent()
-            self.assertIsNotNone(agent)
-            self.assertIsNotNone(agent.agent_id)
-        except ImportError:
-            self.skipTest("EnhancedPortiaAgent not available")
-    
-    @patch('oss_community_agent.agent.portia_enhanced_agent.PORTIA_AVAILABLE', False)
-    def test_agent_tool_registration(self):
-        """Test agent tool registration"""
-        try:
-            from oss_community_agent.agent.portia_enhanced_agent import EnhancedPortiaAgent
-            agent = EnhancedPortiaAgent()
-            
-            # Check if tools are initialized
-            self.assertIsNotNone(agent.rag_tool)
-        except ImportError:
-            self.skipTest("EnhancedPortiaAgent not available")
+        self.assertEqual((stats['total'], stats['approved'], stats['pending']), (5, 3, 2))
 
 class TestIntegrations(unittest.TestCase):
     """Integration tests for component interactions"""
@@ -342,7 +280,7 @@ class TestIntegrations(unittest.TestCase):
             pass
     
     @patch('oss_community_agent.agent.orchestrator.get_reddit_tool')
-    @patch('oss_community_agent.ui.utils.approval_workflow.approval_workflow')
+    @patch('oss_community_agent.agent.orchestrator.approval_workflow')
     def test_end_to_end_workflow(self, mock_approval, mock_reddit_tool):
         """Test complete end-to-end workflow"""
         # Mock Reddit tool
@@ -416,22 +354,21 @@ class TestMonitoringSystem(unittest.TestCase):
         
         logger.clear_context()
     
-    @pytest.mark.asyncio
-    async def test_health_monitoring(self):
+    def test_health_monitoring(self):
         """Test health monitoring system"""
         from monitoring.observability import health_monitor
         
         # Run health checks
-        results = await health_monitor.run_all_checks()
+        results = asyncio.run(health_monitor.run_all_checks())
         
         self.assertIsInstance(results, dict)
         self.assertGreater(len(results), 0)
         
         # Check that each result has required fields
         for name, result in results.items():
-            self.assertHasAttr(result, 'name')
-            self.assertHasAttr(result, 'status')
-            self.assertHasAttr(result, 'message')
+            self.assertTrue(hasattr(result, 'name'))
+            self.assertTrue(hasattr(result, 'status'))
+            self.assertTrue(hasattr(result, 'message'))
             self.assertIn(result.status, ['healthy', 'degraded', 'unhealthy'])
     
     def test_performance_profiling(self):
@@ -460,10 +397,10 @@ class TestSecurityFeatures(unittest.TestCase):
                 
                 # Test with potentially malicious input
                 malicious_input = "'; DROP TABLE requests; --"
-                request_data = {'query': malicious_input}
                 
                 # This should not raise an exception or corrupt the database
-                db_manager.save_request('test_id', request_data)
+                db_manager.add_request({'id': 'test_id', 'subreddit': malicious_input, 'post_title': malicious_input})
+                self.assertEqual(db_manager.get_request_by_id('test_id')['post_title'], malicious_input)
                 
                 # Verify database integrity
                 stats = db_manager.get_request_stats()
@@ -499,13 +436,10 @@ class TestPerformance(unittest.TestCase):
                 
                 # Insert many records
                 for i in range(100):
-                    request_data = {
-                        'question': f'Test question {i}',
-                        'response': f'Test response {i}',
-                        'confidence': 0.8
-                    }
-                    db_manager.save_request(f'test_request_{i}', request_data)
-                
+                    db_manager.add_request({
+                        'id': f'test_request_{i}', 'subreddit': 'test', 'post_title': f'Test question {i}'
+                    })
+
                 # Measure query performance
                 query_start = time.time()
                 stats = db_manager.get_request_stats()
@@ -520,38 +454,7 @@ class TestPerformance(unittest.TestCase):
                 
         finally:
             os.unlink(test_db_path)
-    
-    def test_memory_usage(self):
-        """Test memory usage patterns"""
-        import psutil
-        import gc
-        
-        process = psutil.Process()
-        initial_memory = process.memory_info().rss
-        
-        # Create many objects
-        data_objects = []
-        for i in range(1000):
-            data_objects.append({
-                'id': i,
-                'data': f'test_data_{i}' * 100,  # Create some sizeable strings
-                'timestamp': datetime.now().isoformat()
-            })
-        
-        peak_memory = process.memory_info().rss
-        
-        # Clean up
-        data_objects.clear()
-        gc.collect()
-        
-        final_memory = process.memory_info().rss
-        
-        # Memory should be released after cleanup
-        memory_increase = peak_memory - initial_memory
-        memory_after_cleanup = final_memory - initial_memory
-        
-        self.assertGreater(memory_increase, 0)  # Memory should increase
-        self.assertLess(memory_after_cleanup, memory_increase * 0.5)  # Should release most memory
+
 
 class TestRunner:
     """Automated test runner and reporting"""

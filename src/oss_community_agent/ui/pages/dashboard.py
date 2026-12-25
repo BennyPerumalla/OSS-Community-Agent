@@ -13,7 +13,12 @@ from oss_community_agent.doc_gaps import REASONS, build_report, to_markdown
 from oss_community_agent.ui.components import badge, page_header, render_system_status, request_badges
 from oss_community_agent.ui.utils.agent_integration import agent_integration
 from oss_community_agent.ui.utils.approval_workflow import approval_workflow
-from oss_community_agent.ui.utils.helpers import create_status_badge, format_timestamp, get_chart_colors
+from oss_community_agent.ui.utils.helpers import (
+    create_status_badge,
+    format_processing_time,
+    format_timestamp,
+    get_chart_colors,
+)
 
 
 def render_dashboard() -> None:
@@ -34,13 +39,12 @@ def _render_sample_question() -> None:
     with st.container(border=True):
         st.subheader("\U0001f9ea Try it now")
         st.caption("Runs the real workflow on a sample question. No API keys needed, and nothing is ever posted.")
-        choice, action = st.columns([3, 1], vertical_alignment="bottom")
-        key = choice.selectbox(
+        key = st.selectbox(
             "Sample question",
             options=[sample.key for sample in SAMPLE_QUESTIONS],
             format_func=lambda k: f"{SAMPLES_BY_KEY[k].label}: {SAMPLES_BY_KEY[k].title}",
         )
-        if action.button("Try with Sample Question", type="primary", width="stretch"):
+        if st.button("Try with Sample Question", type="primary"):
             with st.spinner("Searching the docs and drafting a reply\u2026"):
                 st.session_state.sample_result = approval_workflow.process_sample_question(key)
 
@@ -55,7 +59,7 @@ def _render_sample_question() -> None:
         if request.get("status") != "pending":
             return
         total = sum(stage["ms"] for stage in result["stages"])
-        st.success(f"Drafted in {total / 1000:.1f}s and waiting for your approval.")
+        st.success(f"Drafted in {format_processing_time(total / 1000)} and waiting for your approval.")
         st.markdown(request_badges(request), unsafe_allow_html=True)
         for column, stage in zip(st.columns(len(result["stages"])), result["stages"]):
             column.markdown(f"**{stage['name']}**")
@@ -68,18 +72,18 @@ def _render_sample_question() -> None:
 
 def _render_metrics(overview: dict) -> None:
     columns = st.columns(4)
-    columns[0].metric("Waiting for review", overview["pending_requests"], border=True)
-    columns[1].metric("Questions today", overview["total_today"], border=True)
+    columns[0].metric("To review", overview["pending_requests"], border=True)
+    columns[1].metric("Today", overview["total_today"], border=True)
     decided = overview["decided"]
     columns[2].metric(
-        "Approval rate (7 days)",
+        "Approved",
         f"{overview['approval_rate']:.0f}%" if decided else "\u2013",
         border=True,
-        help="Approved replies as a share of replies that were approved or rejected.",
+        help="Share of decided replies that were approved in the last 7 days.",
     )
     columns[3].metric(
-        "Average drafting time",
-        f"{overview['avg_response_time']:.1f}s" if overview["avg_response_time"] else "\u2013",
+        "Draft time",
+        format_processing_time(overview["avg_response_time"]) if overview["avg_response_time"] else "\u2013",
         border=True,
     )
 

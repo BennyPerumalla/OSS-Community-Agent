@@ -42,16 +42,19 @@ def _warm_up() -> bool:
     return True
 
 
+def _go_to(page: str) -> None:
+    st.session_state.current_page = page
+
+
 def _render_sidebar() -> None:
-    st.markdown("## \U0001f916 OSS Community Agent")
+    st.markdown("## OSS Community Agent")
     st.caption("Doc-grounded drafts, human sign-off")
     pending = approval_workflow.get_request_stats()["pending"]
     for key, (label, _) in PAGES.items():
         active = st.session_state.current_page == key
         text = f"{label} ({pending})" if key == "approval" and pending else label
-        if st.button(text, key=f"nav_{key}", width="stretch", type="primary" if active else "secondary"):
-            st.session_state.current_page = key
-            st.rerun()
+        kind = "primary" if active else "secondary"
+        st.button(text, key=f"nav_{key}", width="stretch", type=kind, on_click=_go_to, args=(key,))
     st.divider()
     st.markdown("\U0001f512 **Dry run**: nothing is posted" if is_dry_run() else "\U0001f4e1 **Live posting is on**")
     st.caption(f"[Source on GitHub]({REPOSITORY})")
@@ -63,14 +66,15 @@ def main() -> None:
         page_title="OSS Community Agent",
         page_icon="\U0001f916",
         layout="wide",
+        initial_sidebar_state="expanded",
         menu_items={"Get Help": REPOSITORY, "Report a bug": f"{REPOSITORY}/issues"},
     )
     load_css(str(Path(__file__).parent / "assets" / "styles" / "main.css"))
     init_session_state()
     _warm_up()
-    with st.sidebar:
-        _render_sidebar()
     PAGES.get(st.session_state.current_page, PAGES["dashboard"])[1]()
+    with st.sidebar:  # after the page, so the waiting count includes anything it just added
+        _render_sidebar()
 
 
 if __name__ == "__main__":

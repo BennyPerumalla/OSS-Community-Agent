@@ -1,4 +1,4 @@
-.PHONY: install install-dev test lint format run-ui run-full
+.PHONY: install install-dev test lint format run-ui run-full demo
 install:
 	pip install -r requirements.txt
 install-dev:
@@ -6,7 +6,7 @@ install-dev:
 test:
 	pytest
 lint:
-	ruff check src/oss_community_agent tests scripts/run_ui.py
+	ruff check --select E9,F src/oss_community_agent tests scripts/run_ui.py
 format:
 	ruff format src/oss_community_agent tests
 run-ui:

@@ -144,22 +144,11 @@ class TestRAGTool(unittest.TestCase):
         """Test RAG tool initialization"""
         self.assertIsNotNone(self.rag_tool)
     
-    @patch('oss_community_agent.tools.rag.Chroma')
-    def test_retrieve_and_generate_success(self, mock_chroma):
+    def test_retrieve_and_generate_success(self):
         """Test successful retrieval and generation"""
-        # Mock ChromaDB response
-        mock_docs = [
-            MagicMock(page_content="Test document content", metadata={"source": "test.md"})
-        ]
-        mock_chroma.side_effect = MagicMock()
-        
-        # Test retrieval
-        result = self.rag_tool.retrieve_and_generate("test query")
-        
-        # Assertions
-        self.assertIsInstance(result, str)
-        self.assertGreater(len(result), 0)
-    
+        result = self.rag_tool.retrieve_and_generate("How do I set up the environment?")
+        self.assertIn("uv venv", result)
+
     def test_rag_tool_with_empty_query(self):
         """Test RAG tool with empty query"""
         result = self.rag_tool.retrieve_and_generate("")

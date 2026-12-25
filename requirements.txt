@@ -3,6 +3,7 @@ streamlit>=1.50
 plotly>=5.24
 pandas>=2.2
 chromadb>=1.0
+tokenizers<1  # ChromaDB 1.5 needs this for EMBED_PROVIDER=minilm
 langchain-groq>=0.3
 langchain-openai>=0.3
 langchain-ollama>=0.3

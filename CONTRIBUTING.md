@@ -25,10 +25,9 @@ This project follows a [Code of Conduct](CODE_OF_CONDUCT.md) to ensure a welcomi
 
 ### Prerequisites
 
-- **Python 3.11+** (required for Portia AI SDK)
+- **Python 3.11+**
 - **Git** for version control
-- **Reddit API credentials** (for testing Reddit integration)
-- **Groq API key** (for testing AI features)
+- Optional: **Reddit API credentials** and a **Groq API key**. The tests and sample questions need neither.
 - Basic knowledge of:
   - Python programming
   - Git/GitHub workflow
@@ -61,8 +60,8 @@ uv venv
 source .venv/bin/activate  # On Windows: .venv\Scripts\activate
 
 # Install dependencies
-uv pip install -r infra/requirements.txt
-uv pip install -r infra/requirements-dev.txt  # Development dependencies
+uv pip install -r requirements.txt
+uv pip install -r requirements-dev.txt  # Development dependencies
 ```
 
 ### Method 2: Using pip
@@ -73,19 +72,8 @@ python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
 # Install dependencies
-pip install -r infra/requirements.txt
-pip install -r infra/requirements-dev.txt
-```
-
-### Method 3: Using Poetry
-
-```bash
-# Install Poetry if you haven't already
-curl -sSL https://install.python-poetry.org | python3 -
-
-# Install dependencies
-poetry install
-poetry shell
+pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
 ### Environment Configuration
@@ -96,27 +84,11 @@ poetry shell
    cp .env.example .env
    ```
 
-2. **Configure your `.env` file**:
-
-   ```bash
-   # Reddit API (required for testing)
-   REDDIT_CLIENT_ID=your_reddit_client_id
-   REDDIT_CLIENT_SECRET=your_reddit_client_secret
-   REDDIT_USERNAME=your_reddit_username
-   REDDIT_PASSWORD=your_reddit_password
-
-   # AI/LLM (required for testing)
-   GROQ_API_KEY=your_groq_api_key
-   LLM_PROVIDER=groq
-
-   # Safety settings (keep these for development)
-   DRY_RUN=true
-   AUTO_APPROVAL=false
-   ```
+2. **Fill in only what you need.** Everything is optional. Keep `DRY_RUN=true` and `AUTO_APPROVAL=false` for development.
 
 3. **Verify setup**:
    ```bash
-   python apps/agent/main.py --mode status
+   python scripts/run_ui.py
    ```
 
 ## 🎯 Types of Contributions
@@ -195,15 +167,13 @@ git checkout -b fix/issue-number-description
 
 ```bash
 # Run all tests
-python run_tests.py
+pytest
 
-# Run specific test suites
-python test_workflow.py
-python test_reddit_posting.py
-python test_rag_simple.py
+# Run one file
+pytest tests/unit/test_rag.py
 
-# Test the UI
-python run_ui.py
+# Try the UI
+python scripts/run_ui.py
 ```
 
 ### 5. Commit Your Changes
@@ -239,22 +209,14 @@ git push origin feature/your-feature-name
 - Follow **PEP 8** guidelines
 - Use **type hints** for function parameters and return values
 - Write **comprehensive docstrings** for all functions and classes
-- Keep line length under **88 characters** (Black formatter standard)
+- Keep line length under **120 characters**
 
-### Code Formatting
+### Linting
 
-We use **Black** for code formatting and **isort** for import sorting:
+We use **Ruff**. CI runs this check:
 
 ```bash
-# Format code
-black .
-
-# Sort imports
-isort .
-
-# Check formatting
-black --check .
-isort --check-only .
+ruff check --select E9,F src/oss_community_agent tests scripts/run_ui.py
 ```
 
 ### Type Hints
@@ -346,7 +308,7 @@ def safe_api_call(self, func, *args, **kwargs):
 ```python
 import pytest
 from unittest.mock import Mock, patch
-from tools.reddit_tool import RedditTool
+from oss_community_agent.tools.reddit import RedditTool
 
 class TestRedditTool:
     """Test suite for RedditTool class."""
@@ -392,16 +354,13 @@ class TestRedditTool:
 
 ```bash
 # Run all tests
-python run_tests.py
+pytest
 
-# Run specific test file
-python -m pytest tests/test_reddit_tool.py -v
+# Run one file
+pytest tests/unit/test_tools.py -v
 
 # Run with coverage
-python -m pytest --cov=tools tests/
-
-# Run specific test
-python -m pytest tests/test_reddit_tool.py::TestRedditTool::test_search_questions_success -v
+pytest --cov=oss_community_agent
 ```
 
 ### Test Coverage
@@ -477,14 +436,13 @@ class RedditTool:
 2. **Run all tests** and ensure they pass:
 
    ```bash
-   python run_tests.py
+   pytest
    ```
 
-3. **Check code formatting**:
+3. **Run the linter**:
 
    ```bash
-   black --check .
-   isort --check-only .
+   ruff check --select E9,F src/oss_community_agent tests scripts/run_ui.py
    ```
 
 4. **Update documentation** if needed

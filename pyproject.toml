@@ -26,7 +26,6 @@ oss_community_agent = ["ui/assets/styles/*.css"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
-asyncio_mode = "auto"
 
 [tool.ruff]
 line-length = 120
