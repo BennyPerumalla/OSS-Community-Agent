@@ -20,9 +20,6 @@ optional-dependencies.dev = {file = ["requirements-dev.txt"]}
 where = ["src"]
 include = ["oss_community_agent*"]
 
-[tool.setuptools.package-data]
-oss_community_agent = ["ui/assets/styles/*.css"]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]

@@ -1,5 +1,5 @@
 # Runtime dependencies. Python 3.11+
-streamlit>=1.50
+streamlit>=1.69
 plotly>=5.24
 pandas>=2.2
 chromadb>=1.0

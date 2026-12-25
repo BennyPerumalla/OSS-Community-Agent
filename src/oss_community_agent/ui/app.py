@@ -15,22 +15,24 @@ from oss_community_agent.config import is_dry_run, load_env  # noqa: E402
 
 load_env()
 
+from oss_community_agent.ui.components import safety_indicator  # noqa: E402
 from oss_community_agent.ui.pages.approval import render_approval_page  # noqa: E402
 from oss_community_agent.ui.pages.dashboard import render_dashboard  # noqa: E402
 from oss_community_agent.ui.pages.logs import render_logs_page  # noqa: E402
 from oss_community_agent.ui.pages.monitor import render_monitor_page  # noqa: E402
 from oss_community_agent.ui.pages.settings import render_settings_page  # noqa: E402
+from oss_community_agent.ui.styles import apply_theme  # noqa: E402
 from oss_community_agent.ui.utils.approval_workflow import approval_workflow  # noqa: E402
-from oss_community_agent.ui.utils.helpers import init_session_state, load_css  # noqa: E402
+from oss_community_agent.ui.utils.helpers import go_to, init_session_state  # noqa: E402
 from oss_community_agent.ui.utils.scheduler import sync_schedule  # noqa: E402
 
-REPOSITORY = "https://github.com/BennyPerumalla/oss-community-agent"
+REPOSITORY = "https://github.com/BennyPerumalla/OSS-Community-Agent"
 PAGES = {
-    "dashboard": ("\U0001f4ca Dashboard", render_dashboard),
-    "approval": ("\u2705 Approval Queue", render_approval_page),
-    "logs": ("\U0001f4cb Logs & Analytics", render_logs_page),
-    "monitor": ("\U0001f50d Agent Monitor", render_monitor_page),
-    "settings": ("\u2699\ufe0f Settings", render_settings_page),
+    "dashboard": ("Dashboard", render_dashboard),
+    "approval": ("Approval Queue", render_approval_page),
+    "logs": ("Logs & Analytics", render_logs_page),
+    "monitor": ("Agent Monitor", render_monitor_page),
+    "settings": ("Settings", render_settings_page),
 }
 
 
@@ -42,21 +44,16 @@ def _warm_up() -> bool:
     return True
 
 
-def _go_to(page: str) -> None:
-    st.session_state.current_page = page
-
-
 def _render_sidebar() -> None:
-    st.markdown("## OSS Community Agent")
-    st.caption("Doc-grounded drafts, human sign-off")
+    st.html('<div class="oca-brand">OSS Community Agent</div>')
+    safety_indicator(is_dry_run())
     pending = approval_workflow.get_request_stats()["pending"]
-    for key, (label, _) in PAGES.items():
-        active = st.session_state.current_page == key
-        text = f"{label} ({pending})" if key == "approval" and pending else label
-        kind = "primary" if active else "secondary"
-        st.button(text, key=f"nav_{key}", width="stretch", type=kind, on_click=_go_to, args=(key,))
-    st.divider()
-    st.markdown("\U0001f512 **Dry run**: nothing is posted" if is_dry_run() else "\U0001f4e1 **Live posting is on**")
+    with st.container(gap="xxsmall"):
+        for key, (name, _) in PAGES.items():
+            active = st.session_state.current_page == key
+            text = f"{name} :gray-badge[{pending}]" if key == "approval" and pending else name
+            kind = "primary" if active else "secondary"
+            st.button(text, key=f"nav_{key}", width="stretch", type=kind, on_click=go_to, args=(key,))
     st.caption(f"[Source on GitHub]({REPOSITORY})")
 
 
@@ -64,12 +61,12 @@ def main() -> None:
     """Render the selected page."""
     st.set_page_config(
         page_title="OSS Community Agent",
-        page_icon="\U0001f916",
+        page_icon=":material/forum:",
         layout="wide",
-        initial_sidebar_state="expanded",
+        initial_sidebar_state=232,
         menu_items={"Get Help": REPOSITORY, "Report a bug": f"{REPOSITORY}/issues"},
     )
-    load_css(str(Path(__file__).parent / "assets" / "styles" / "main.css"))
+    apply_theme()
     init_session_state()
     _warm_up()
     PAGES.get(st.session_state.current_page, PAGES["dashboard"])[1]()

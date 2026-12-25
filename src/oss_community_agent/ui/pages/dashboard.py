@@ -1,158 +1,154 @@
-"""Dashboard: try the workflow, see real metrics, and find missing documentation."""
+"""Dashboard: try the workflow, see real figures, and find missing documentation."""
 
 from __future__ import annotations
 
-import html
+from typing import Any, Dict, List
 
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from oss_community_agent.demo import SAMPLE_QUESTIONS, SAMPLES_BY_KEY
 from oss_community_agent.doc_gaps import REASONS, build_report, to_markdown
-from oss_community_agent.ui.components import badge, page_header, render_system_status, request_badges
+from oss_community_agent.ui import charts
+from oss_community_agent.ui.components import (
+    Column,
+    cell,
+    confidence_tag,
+    empty_state,
+    kpis,
+    page_header,
+    request_tags,
+    section,
+    show_tags,
+    status_tag,
+    steps,
+    system_status,
+    table,
+    wrapping_columns,
+)
 from oss_community_agent.ui.utils.agent_integration import agent_integration
 from oss_community_agent.ui.utils.approval_workflow import approval_workflow
-from oss_community_agent.ui.utils.helpers import (
-    create_status_badge,
-    format_processing_time,
-    format_timestamp,
-    get_chart_colors,
-)
+from oss_community_agent.ui.utils.helpers import format_processing_time, format_timestamp
 
 
 def render_dashboard() -> None:
     """Render the main dashboard page."""
     db = approval_workflow.db
-    page_header("OSS Community Agent", "Doc-grounded support drafts, with a maintainer's sign-off on every reply")
-
+    page_header("Dashboard")
     _render_sample_question()
-    _render_metrics(db.get_analytics_overview())
+    _render_figures(db.get_analytics_overview())
     _render_missing_docs(db.get_doc_gaps())
-    _render_activity(db)
+    _render_activity(db.get_daily_stats(30), db.get_requests_by_filter({"limit": 5}))
+    section("System status")
+    system_status(agent_integration.get_agent_health())
 
-    st.subheader("System status")
-    render_system_status(agent_integration.get_agent_health())
+
+def _waiting_sample() -> tuple[Dict[str, Any], Dict[str, Any]] | None:
+    """The last sample run and its request, while that request still needs a decision."""
+    result = st.session_state.get("sample_result")
+    if not result or not result["success"]:
+        return None
+    request = approval_workflow.db.get_request_by_id(result["request_id"]) or {}
+    return (result, request) if request.get("status") == "pending" else None
 
 
 def _render_sample_question() -> None:
-    with st.container(border=True):
-        st.subheader("\U0001f9ea Try it now")
-        st.caption("Runs the real workflow on a sample question. No API keys needed, and nothing is ever posted.")
+    section("Try it now", "Pick a question and watch it go through the real workflow. No API keys, and nothing is posted.")
+    waiting = _waiting_sample()
+    with st.container(horizontal=True, vertical_alignment="bottom", key="sample_bar"):
         key = st.selectbox(
             "Sample question",
             options=[sample.key for sample in SAMPLE_QUESTIONS],
-            format_func=lambda k: f"{SAMPLES_BY_KEY[k].label}: {SAMPLES_BY_KEY[k].title}",
+            format_func=lambda k: SAMPLES_BY_KEY[k].label,
+            label_visibility="collapsed",
+            width=330,
         )
-        if st.button("Try with Sample Question", type="primary"):
+        # Only one filled button at a time: once a draft is waiting, reviewing it is the next step.
+        kind = "secondary" if waiting else "primary"
+        if st.button("Try with Sample Question", type=kind, key="try_sample", wrap=True):
             with st.spinner("Searching the docs and drafting a reply\u2026"):
                 st.session_state.sample_result = approval_workflow.process_sample_question(key)
-
-        result = st.session_state.get("sample_result")
-        if not result:
-            return
-        if not result["success"]:
-            st.error(f"The sample question could not be processed: {result['error']}")
-            return
-
-        request = approval_workflow.db.get_request_by_id(result["request_id"]) or {}
-        if request.get("status") != "pending":
-            return
-        total = sum(stage["ms"] for stage in result["stages"])
-        st.success(f"Drafted in {format_processing_time(total / 1000)} and waiting for your approval.")
-        st.markdown(request_badges(request), unsafe_allow_html=True)
-        for column, stage in zip(st.columns(len(result["stages"])), result["stages"]):
-            column.markdown(f"**{stage['name']}**")
-            column.caption(stage["detail"])
-        if st.button("Review in Approval Queue \u2192", type="primary"):
-            st.session_state.current_page = "approval"
-            st.session_state.focus_request = result["request_id"]
             st.rerun()
 
+    result = st.session_state.get("sample_result")
+    if result and not result["success"]:
+        st.error(f"The sample question could not be processed: {result['error']}")
+    if not waiting:
+        return
+    result, request = waiting
+    elapsed = format_processing_time(sum(stage["ms"] for stage in result["stages"]) / 1000)
+    with st.container(border=True):
+        st.html(f"<strong>{cell(request['post_title'])}</strong>")
+        show_tags(request_tags(request))
+        steps(result["stages"])
+        with st.container(horizontal=True, vertical_alignment="center"):
+            if st.button("Review in Approval Queue", type="primary", key="review_sample", wrap=True):
+                st.session_state.current_page = "approval"
+                st.session_state.focus_request = result["request_id"]
+                st.rerun()
+            st.caption(f"Drafted in {elapsed}. Waiting for your decision.")
 
-def _render_metrics(overview: dict) -> None:
-    columns = st.columns(4)
-    columns[0].metric("To review", overview["pending_requests"], border=True)
-    columns[1].metric("Today", overview["total_today"], border=True)
-    decided = overview["decided"]
-    columns[2].metric(
-        "Approved",
-        f"{overview['approval_rate']:.0f}%" if decided else "\u2013",
-        border=True,
-        help="Share of decided replies that were approved in the last 7 days.",
+
+def _render_figures(overview: Dict[str, Any]) -> None:
+    decided, drafting = overview["decided"], overview["avg_response_time"]
+    kpis(
+        [
+            ("To review", overview["pending_requests"], "waiting now"),
+            ("Received", overview["total_today"], "today, UTC"),
+            ("Approved", f"{overview['approval_rate']:.0f}%" if decided else "\u2013", f"of {decided} decided, 7 days"),
+            ("Draft time", format_processing_time(drafting) if drafting else "\u2013", "average, 7 days"),
+        ]
     )
-    columns[3].metric(
-        "Draft time",
-        format_processing_time(overview["avg_response_time"]) if overview["avg_response_time"] else "\u2013",
-        border=True,
-    )
 
 
-def _render_missing_docs(gaps: list[dict]) -> None:
-    st.subheader("\U0001f4da Missing Docs Report")
-    st.caption("Topics where the docs didn't cover a question, or a maintainer had to reject or rewrite the draft.")
+def _render_missing_docs(gaps: List[Dict[str, Any]]) -> None:
+    section("Missing Docs Report", "Questions the docs didn't cover, and drafts a maintainer rejected or rewrote.")
     topics = build_report(gaps)
     if not topics:
-        st.info("No gaps recorded yet. Try the sample question that the docs don't answer.")
+        empty_state("No gaps recorded", "Try the sample question that the docs don't answer to see one.")
         return
-    st.dataframe(
-        pd.DataFrame(
-            {
-                "Topic": [t.label for t in topics],
-                "Questions": [t.count for t in topics],
-                "Avg confidence": [round(t.average_confidence * 100) for t in topics],
-                "Why it was logged": ["; ".join(REASONS[r] for r in REASONS if r in t.reasons) for t in topics],
-                "Example question": [next(iter(t.questions.values())) for t in topics],
-                "Closest existing doc": [t.closest_doc or "\u2013" for t in topics],
-            }
-        ),
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "Avg confidence": st.column_config.ProgressColumn(format="%d%%", min_value=0, max_value=100),
-        },
+    table(
+        [Column("Topic", "word"), Column("Questions", "num"), Column("Avg confidence", "word"), Column("Reason")],
+        [
+            (
+                cell(topic.label, f"e.g. {next(iter(topic.questions.values()))}"),
+                cell(topic.count),
+                confidence_tag(topic.average_confidence),
+                cell(
+                    "; ".join(REASONS[r] for r in REASONS if r in topic.reasons),
+                    f"Closest doc: {topic.closest_doc}" if topic.closest_doc else "",
+                ),
+            )
+            for topic in topics
+        ],
     )
     st.download_button("Download as Markdown", to_markdown(topics), "missing-docs-report.md", "text/markdown")
 
 
-def _render_activity(db) -> None:
-    chart, recent = st.columns(2)
-    with chart:
-        st.subheader("Last 30 days")
-        daily = pd.DataFrame(db.get_daily_stats(30))
-        if daily.empty:
-            st.info("No activity in the last 30 days.")
+def _render_activity(daily: List[Dict[str, Any]], recent: List[Dict[str, Any]]) -> None:
+    chart_column, recent_column = wrapping_columns("activity", 2, gap="large")
+    with chart_column:
+        section("Last 30 days")
+        if daily:
+            st.plotly_chart(charts.daily_status(pd.DataFrame(daily)), width="stretch")
         else:
-            colours = get_chart_colors()
-            figure = go.Figure()
-            other = daily["total_requests"] - daily["approved"] - daily["rejected"]
-            for name, values, colour in (
-                ("Approved", daily["approved"], colours["success"]),
-                ("Rejected", daily["rejected"], colours["error"]),
-                ("Waiting", other, colours["warning"]),
-            ):
-                figure.add_bar(x=daily["date"], y=values, name=name, marker_color=colour)
-            figure.update_layout(
-                barmode="stack",
-                height=300,
-                margin={"l": 0, "r": 0, "t": 10, "b": 0},
-                xaxis={"type": "category", "categoryorder": "category ascending"},
-                yaxis={"title": "Questions", "rangemode": "tozero"},
-                legend={"orientation": "h", "y": 1.15},
-                paper_bgcolor="rgba(0,0,0,0)",
-                plot_bgcolor="rgba(0,0,0,0)",
-            )
-            st.plotly_chart(figure, width="stretch")
-    with recent:
-        st.subheader("Recent questions")
-        requests = db.get_requests_by_filter({"limit": 5})
-        if not requests:
-            st.info("Questions will appear here once you process one.")
-        for request in requests:
-            demo = badge("Sample", "violet") if request.get("is_demo") else ""
-            st.markdown(
-                f"{create_status_badge(request['status'])} {demo} "
-                f"<b>{html.escape((request['post_title'] or 'Untitled')[:70])}</b><br>"
-                f"<small>{format_timestamp(request['created_at'])}</small>",
-                unsafe_allow_html=True,
-            )
+            empty_state("No activity", "Questions from the last 30 days will be charted here.")
+    with recent_column:
+        section("Recent questions")
+        if not recent:
+            empty_state("No questions yet", "They appear here once one has been processed.")
+            return
+        table(
+            [Column("Question", "word"), Column("Status", "word")],
+            [
+                (
+                    cell(
+                        request["post_title"] or "Untitled",
+                        ("Sample, " if request.get("is_demo") else f"r/{request['subreddit']}, ")
+                        + format_timestamp(request["created_at"]).lower(),
+                    ),
+                    status_tag(request["status"]),
+                )
+                for request in recent
+            ],
+        )

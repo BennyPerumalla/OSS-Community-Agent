@@ -84,7 +84,7 @@ def run_ui_tests():
     
     # Test UI components
     try:
-        from oss_community_agent.ui.utils.helpers import load_css, init_session_state
+        from oss_community_agent.ui.utils.helpers import init_session_state
         print("✅ UI utilities test passed")
         ui_success = True
     except Exception as e:
