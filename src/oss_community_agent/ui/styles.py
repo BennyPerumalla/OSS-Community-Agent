@@ -41,6 +41,13 @@ _CSS = Template(
 .stMainBlockContainer { max-width: 76rem; padding: 2.5rem 2rem 4rem; }
 [data-testid="stHeader"] { background: transparent; }
 [data-testid="stSidebarUserContent"] { padding-top: 0; }
+[data-testid="stCaptionContainer"] { color: $muted; opacity: 1; }
+
+/* Up to 768px Streamlit floats the sidebar over the page. Keep it docked in a side-by-side window. */
+@media (min-width: 40rem) and (max-width: 768px) {
+  [data-testid="stMain"] { position: relative; flex: 1; width: auto; min-width: 0; }
+  [data-testid="stSidebar"] { box-shadow: none; }
+}
 
 /* Columns wrap by the space they have, not the browser width, which ignores the sidebar. */
 [class*="st-key-wrap_"] [data-testid="stHorizontalBlock"] { flex-wrap: wrap; }
@@ -52,7 +59,7 @@ _CSS = Template(
   justify-content: flex-start; min-height: 2.1rem; padding: 0.25rem 0.65rem;
   border-color: transparent; background: transparent; color: #374151; text-align: left;
 }
-[class*="st-key-nav_"] button > div, [class*="st-key-nav_"] button p { width: 100%; }
+[class*="st-key-nav_"] button :is(div, p, span:not(.stMarkdownBadge)) { width: 100%; text-align: left; }
 [class*="st-key-nav_"] button p { display: flex; justify-content: space-between; align-items: center; }
 [class*="st-key-nav_"] button:hover { background: #EAEAE6; color: $text; border-color: transparent; }
 [class*="st-key-nav_"] [data-testid="stBaseButton-primary"],
@@ -62,11 +69,20 @@ _CSS = Template(
 
 /* Queue list: rows with a clear selected state */
 .st-key-queue_selection [role="radiogroup"] { gap: 0; border-top: 1px solid $border; }
-.st-key-queue_selection label {
-  width: 100%; margin: 0; padding: 0.6rem 0.5rem; border-bottom: 1px solid $border;
+.st-key-queue_selection [role="radiogroup"] > div {
+  position: relative; width: 100%; padding: 0.55rem 0.5rem; border-bottom: 1px solid $border;
 }
-.st-key-queue_selection label:hover { background: #F3F4F1; }
-.st-key-queue_selection label:has(input:checked) { background: #E9EEF3; }
+.st-key-queue_selection [role="radiogroup"] label { position: static; width: 100%; }
+.st-key-queue_selection [role="radiogroup"] label::after { content: ""; position: absolute; inset: 0; cursor: pointer; }  /* the caption is outside the label, so stretch it over the row */
+.st-key-queue_selection [role="radiogroup"] > div:hover { background: #F3F4F1; }
+.st-key-queue_selection [role="radiogroup"] > div:has(input:checked) { background: #E9EEF3; }
+.st-key-queue_selection [role="radiogroup"] > div:has(input:focus-visible) { outline: 2px solid $accent; outline-offset: -2px; }
+.st-key-queue_selection [role="radiogroup"] label { background: transparent !important; }
+.st-key-wrap_queue { container-type: inline-size; }
+@container (max-width: 40rem) {  /* stacked: keep the review within reach below the list */
+  .st-key-queue_selection { max-height: 16rem; overflow-y: auto; border-bottom: 1px solid $border; }
+}
+[class*="st-key-sources_"] pre { background: transparent; padding: 0; }
 
 /* Reject is destructive, so it is red but never filled until the final step */
 [class*="st-key-reject_"] button { color: ${bad}; border-color: #E3BDBA; }
@@ -78,15 +94,16 @@ _CSS = Template(
 .oca-safety strong { font-weight: 600; }
 .oca-label { color: $muted; font-size: 0.8rem; font-weight: 600; margin: 0; }
 .oca-muted { color: $muted; font-size: 0.87rem; }
+.oca-note { margin-top: -0.75rem; }
 .oca-title { font-size: 1.15rem; font-weight: 600; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
-.oca-prose { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; margin: 0.25rem 0 0; }
+.oca-prose { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; margin: 0; }
 .oca-notice { border-left: 3px solid; padding: 0.35rem 0.75rem; font-size: 0.9rem; margin-bottom: 0.35rem; }
 .oca-empty { border: 1px solid $border; border-radius: 6px; padding: 1.25rem; }
 .oca-empty strong { display: block; font-weight: 600; margin-bottom: 0.2rem; }
 .oca-empty span { color: $muted; }
 
 /* Tags: small, square-cornered, coloured only when the state matters */
-.oca-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.oca-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.7rem; }
 .oca-tag {
   display: inline-block; border-radius: 4px; padding: 0.05rem 0.4rem;
   font-size: 0.8rem; font-weight: 500; line-height: 1.5; white-space: nowrap;
@@ -94,9 +111,9 @@ _CSS = Template(
 
 /* Figures: 2 x 2, or one row when the container itself is wide enough */
 .oca-fit { container-type: inline-size; }
-.oca-kpis {
+.oca-fit > .oca-kpis {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px;
-  background: $border; border: 1px solid $border; border-radius: 6px; overflow: hidden;
+  margin: 0; padding: 0; background: $border; border: 1px solid $border; border-radius: 6px; overflow: hidden;
 }
 .oca-kpis > div { background: $surface; padding: 0.75rem 1rem; }
 .oca-kpis > div:last-child:nth-child(odd) { grid-column: span 2; }
@@ -104,7 +121,7 @@ _CSS = Template(
 .oca-kpis dd { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.35; }
 .oca-kpis dd + dd { color: $muted; font-size: 0.8rem; font-weight: 400; }
 @container (min-width: 40rem) {
-  .oca-kpis { grid-template-columns: repeat(var(--count), minmax(0, 1fr)); }
+  .oca-fit > .oca-kpis { grid-template-columns: repeat(var(--count), minmax(0, 1fr)); }
   .oca-kpis > div:last-child:nth-child(odd) { grid-column: auto; }
 }
 
@@ -121,9 +138,10 @@ _CSS = Template(
 }
 .oca-table td {
   padding: 0.6rem 0.75rem 0.6rem 0; vertical-align: top; border-bottom: 1px solid $border;
-  overflow-wrap: anywhere;
+  overflow-wrap: anywhere; min-width: 7rem;
 }
-.oca-table th, .oca-table td.oca-word { overflow-wrap: normal; }
+.oca-table th, .oca-table td.oca-word { overflow-wrap: normal; min-width: 0; }
+.oca-table td.oca-num { min-width: 0; }
 .oca-table th:last-child, .oca-table td:last-child { padding-right: 0; }
 .oca-table .oca-num { text-align: right; padding-right: 1.5rem; }
 .oca-table small { display: block; color: $muted; font-size: 0.83rem; }

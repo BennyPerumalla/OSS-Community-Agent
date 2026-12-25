@@ -21,7 +21,7 @@ STATUS_TONE = {"approved": "good", "rejected": "bad", "pending": "warn"}
 
 
 class Column(NamedTuple):
-    """A table column: `kind` is "" (wraps anywhere), "word" (wraps between words) or "num"."""
+    """A table column. Use the default kind for free text, "word" for short fixed labels, "num" for counts."""
 
     label: str
     kind: str = ""
@@ -73,7 +73,7 @@ def section(title: str, note: str = "") -> None:
     """Section heading with an optional one-line explanation."""
     st.subheader(title, anchor=False)
     if note:
-        st.html(f'<div class="oca-muted">{html.escape(note)}</div>')
+        st.html(f'<div class="oca-muted oca-note">{html.escape(note)}</div>')
 
 
 def label(text: str) -> None:
@@ -118,7 +118,7 @@ def kpis(figures: Sequence[tuple[str, Any, str]]) -> None:
         + "</div>"
         for name, value, note in figures
     )
-    st.html(f'<div class="oca-fit"><dl class="oca-kpis" style="--count:{len(figures)};margin:0">{cells}</dl></div>')
+    st.html(f'<div class="oca-fit"><dl class="oca-kpis" style="--count:{len(figures)}">{cells}</dl></div>')
 
 
 def steps(stages: Iterable[Dict[str, Any]]) -> None:
@@ -131,8 +131,9 @@ def steps(stages: Iterable[Dict[str, Any]]) -> None:
 
 
 def cell(text: Any, note: str = "") -> str:
-    """Escape a table cell, with an optional second line."""
-    return html.escape(str(text)) + (f"<small>{html.escape(note)}</small>" if note else "")
+    """Escape a table cell, with an optional second line. Paths may break after a slash."""
+    first, second = (html.escape(str(part)).replace("/", "/<wbr>") for part in (text, note))
+    return first + (f"<small>{second}</small>" if note else "")
 
 
 def table(columns: Sequence[Column], rows: Iterable[Sequence[str]]) -> None:

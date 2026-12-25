@@ -11,7 +11,7 @@ from dotenv import set_key
 
 from oss_community_agent.config import ENV_FILE, get_secret, is_dry_run, reddit_configured
 from oss_community_agent.tools.rag import SUPPORTED_EXTS
-from oss_community_agent.ui.components import page_header
+from oss_community_agent.ui.components import Column, cell, page_header, section, table, wrapping_columns
 from oss_community_agent.ui.utils.agent_integration import agent_integration
 from oss_community_agent.ui.utils.approval_workflow import approval_workflow
 from oss_community_agent.ui.utils.reddit_auth import test_reddit_auth
@@ -23,9 +23,9 @@ EMBED_PROVIDERS = ["local", "minilm", "openai", "ollama", "none"]
 
 def render_settings_page() -> None:
     """Render the settings page."""
-    page_header("Settings", "Credentials, monitoring and documentation")
+    page_header("Settings")
     credentials, monitoring, documentation, diagnostics = st.tabs(
-        ["\U0001f511 Credentials", "\U0001f916 Monitoring", "\U0001f4da Documentation", "\U0001fa7a Diagnostics"]
+        ["Credentials", "Monitoring", "Documentation", "Diagnostics"]
     )
     with credentials:
         _render_credentials()
@@ -43,15 +43,14 @@ def _option_index(options: list[str], name: str, default: str) -> int:
 
 
 def _render_credentials() -> None:
-    st.caption("Saved to the .env file in the project folder, which Git ignores. Leave a field blank to keep it as is.")
-
     def secret(label: str, name: str) -> str:
         placeholder = "Already set" if get_secret(name) else "Not set"
         return st.text_input(label, type="password", placeholder=placeholder, key=f"cred_{name}")
 
-    with st.form("credentials"):
-        st.markdown("**Drafting and search**")
-        left, right = st.columns(2)
+    with st.form("credentials", border=False):
+        st.caption("Saved to .env in the project folder, which Git ignores. Leave a field blank to keep its value.")
+        section("Drafting and search")
+        left, right = wrapping_columns("llm_fields", 2)
         with left:
             llm = st.selectbox("LLM provider", LLM_PROVIDERS, index=_option_index(LLM_PROVIDERS, "LLM_PROVIDER", "none"))
             groq_key = secret("Groq API key", "GROQ_API_KEY")
@@ -63,8 +62,8 @@ def _render_credentials() -> None:
                 help="'local' needs no key or download. 'minilm' downloads a small model on first use.",
             )
             openai_key = secret("OpenAI API key", "OPENAI_API_KEY")
-        st.markdown("**Reddit** (only needed to scan and post)")
-        left, right = st.columns(2)
+        section("Reddit", "Only needed to scan subreddits and post.")
+        left, right = wrapping_columns("reddit_fields", 2)
         with left:
             client_id = secret("Client ID", "REDDIT_CLIENT_ID")
             username = st.text_input("Username", value=get_secret("REDDIT_USERNAME") or "")
@@ -159,15 +158,11 @@ def _render_diagnostics() -> None:
     health = agent_integration.get_agent_health()
     with sqlite3.connect(health["database_path"]) as connection:
         integrity = connection.execute("PRAGMA quick_check").fetchone()[0]
-    st.table(
-        {
-            "Check": ["Database", "Documentation index", "Drafting", "Reddit credentials", "Posting"],
-            "Result": [
-                f"{integrity}, {health['stats']['total']} questions in {health['database_path']}",
-                f"{health['index']['embeddings']}, {health['index']['chunks']} chunks",
-                health["llm"],
-                "Set" if health["reddit_configured"] else "Not set",
-                "Dry run" if health["dry_run"] else "Live",
-            ],
-        }
-    )
+    checks = [
+        ("Database", f"{integrity}, {health['stats']['total']} questions in {health['database_path']}"),
+        ("Documentation index", f"{health['index']['embeddings']}, {health['index']['chunks']} chunks"),
+        ("Drafting", health["llm"]),
+        ("Reddit credentials", "Set" if health["reddit_configured"] else "Not set"),
+        ("Posting", "Dry run" if health["dry_run"] else "Live"),
+    ]
+    table([Column("Check", "word"), Column("Result")], [(cell(name), cell(value)) for name, value in checks])

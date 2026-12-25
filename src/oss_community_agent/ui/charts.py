@@ -26,7 +26,7 @@ def _layout(figure: go.Figure, height: int, counts: Sequence[float] = (), **opti
         **options,
     )
     figure.update_xaxes(showgrid=False, zeroline=False, linecolor=BORDER, automargin=True)
-    figure.update_yaxes(gridcolor=BORDER, zeroline=False, automargin=True)
+    figure.update_yaxes(gridcolor=BORDER, zeroline=False, automargin=True, rangemode="tozero")
     if len(counts) and max(counts) <= 5:
         figure.update_yaxes(dtick=1)  # whole questions only
     return figure
@@ -57,7 +57,9 @@ def daily_status(daily: pd.DataFrame, days: int = 30) -> go.Figure:
             hovertemplate=f"%{{x|%d %b}}<br>{name}: %{{y}}<extra></extra>",
         )
     _layout(figure, 240, daily["total_requests"], barmode="stack")
-    figure.update_layout(showlegend=True, legend={"orientation": "h", "y": 1.02, "yanchor": "bottom", "x": 0})
+    figure.update_layout(
+        showlegend=True, legend={"orientation": "h", "traceorder": "normal", "y": 1.02, "yanchor": "bottom", "x": 0}
+    )
     figure.update_xaxes(range=_date_range(dates, days), tickformat="%d %b", nticks=6)
     return figure
 

@@ -144,7 +144,7 @@ def _render_request(request: Dict[str, Any]) -> None:
     draft_column, source_column = wrapping_columns("review", [3, 2], gap="medium")
     with draft_column:
         _render_draft(request)
-    with source_column:
+    with source_column, st.container(key=f"sources_{request['id']}", gap="small"):
         _render_sources(request)
 
 
@@ -161,11 +161,11 @@ def _render_draft(request: Dict[str, Any]) -> None:
         persist_state="session",  # keep unfinished edits while other questions are open
     )
     edited = reply.strip() != drafted.strip()
-    details = [f"Written by {request['draft_source']}"] if request.get("draft_source") else []
+    details = [f"Drafted by: {request.get('draft_source') or 'unknown'}"]
     if request.get("processing_time") is not None:
-        details.append(f"in {format_processing_time(request['processing_time'])}")
+        details.append(format_processing_time(request["processing_time"]))
     # Always one line, so the buttons below don't move while someone is reaching for them.
-    st.caption("Edited by you, not approved yet" if edited else escape_markdown(" ".join(details) or "Unedited draft"))
+    st.caption("Edited by you, not approved yet" if edited else escape_markdown(", ".join(details)))
     _render_actions(request, reply, edited)
 
 
@@ -205,7 +205,7 @@ def _render_actions(request: Dict[str, Any], reply: str, edited: bool) -> None:
             if st.button("Reject reply", key=f"reject_{request_id}", width="stretch"):
                 _reject(request_id, reason)
     if edit_approve and not edited:
-        st.info("The reply hasn't changed. Edit it above first, or choose Approve to accept it as drafted.")
+        notice("The reply hasn't changed. Edit it above first, or choose Approve to accept it as drafted.", "warn")
     elif approve or edit_approve:
         _approve(request_id, reply)
     st.caption(

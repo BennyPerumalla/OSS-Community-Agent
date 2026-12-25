@@ -61,7 +61,7 @@ def _render_sample_question() -> None:
             options=[sample.key for sample in SAMPLE_QUESTIONS],
             format_func=lambda k: SAMPLES_BY_KEY[k].label,
             label_visibility="collapsed",
-            width=330,
+            width=300,
         )
         # Only one filled button at a time: once a draft is waiting, reviewing it is the next step.
         kind = "secondary" if waiting else "primary"
@@ -108,7 +108,7 @@ def _render_missing_docs(gaps: List[Dict[str, Any]]) -> None:
         empty_state("No gaps recorded", "Try the sample question that the docs don't answer to see one.")
         return
     table(
-        [Column("Topic", "word"), Column("Questions", "num"), Column("Avg confidence", "word"), Column("Reason")],
+        [Column("Topic"), Column("Questions", "num"), Column("Avg confidence", "word"), Column("Reason")],
         [
             (
                 cell(topic.label, f"e.g. {next(iter(topic.questions.values()))}"),
@@ -139,7 +139,7 @@ def _render_activity(daily: List[Dict[str, Any]], recent: List[Dict[str, Any]]) 
             empty_state("No questions yet", "They appear here once one has been processed.")
             return
         table(
-            [Column("Question", "word"), Column("Status", "word")],
+            [Column("Question"), Column("Status", "word")],
             [
                 (
                     cell(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -48,7 +49,9 @@ def format_processing_time(seconds: float | None) -> str:
 
 def escape_markdown(text: str) -> str:
     """Escape Markdown so a post title in a widget label can't inject formatting, links or images."""
-    return "".join(f"\\{c}" if c in "\\`*_{}[]<>()#+-.!|$~:" else c for c in text.replace("\n", " "))
+    # Bare URLs and emails are linked after escapes are resolved, so only an invisible word joiner stops that.
+    text = re.sub(r"(?i)(https?:(?=//)|www(?=\.)|@)", "\\1\u2060", text.replace("\n", " "))
+    return "".join(f"\\{c}" if c in "\\`*_{}[]<>()#+-.!|$~:" else c for c in text)
 
 
 def parse_json_list(value: Any) -> List[Any]:

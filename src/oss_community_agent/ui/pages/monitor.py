@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from oss_community_agent.ui.components import page_header, render_system_status
+from oss_community_agent.ui.components import empty_state, kpis, page_header, section, system_status, wrapping_columns
 from oss_community_agent.ui.pages.logs import render_audit_trail
 from oss_community_agent.ui.utils.agent_integration import agent_integration
 from oss_community_agent.ui.utils.approval_workflow import approval_workflow
@@ -13,20 +13,23 @@ from oss_community_agent.ui.utils.scheduler import ingest_unanswered_queries
 
 def render_monitor_page() -> None:
     """Render the monitoring page."""
-    page_header("Agent Monitor", "What the agent is connected to, and what it has done")
+    page_header("Agent Monitor")
     health = agent_integration.get_agent_health()
-    render_system_status(health)
+    system_status(health)
 
-    columns = st.columns(4)
-    columns[0].metric("App uptime", health["uptime"], border=True)
-    columns[1].metric("App memory", f"{health['memory_mb']} MB", border=True)
-    columns[2].metric("Database size", f"{health['database_bytes'] / 1024:.0f} KB", border=True)
-    columns[3].metric("Questions processed", health["stats"]["total"], border=True)
+    kpis(
+        [
+            ("Uptime", health["uptime"], "h:mm:ss"),
+            ("Memory", f"{health['memory_mb']:,} MB", "this app"),
+            ("Database", f"{health['database_bytes'] / 1024:,.0f} KB", "on disk"),
+            ("Processed", f"{health['stats']['total']:,}", "questions, all time"),
+        ]
+    )
 
-    st.subheader("Scan a subreddit")
+    section("Scan a subreddit")
     if health["reddit_configured"]:
-        with st.form("scan"):
-            name_column, keyword_column = st.columns(2)
+        with st.form("scan", border=False):
+            name_column, keyword_column = wrapping_columns("scan", 2)
             subreddit = name_column.text_input("Subreddit", placeholder="learnpython")
             keywords = keyword_column.text_input("Keywords (optional)")
             submitted = st.form_submit_button("Find unanswered posts", type="primary")
@@ -38,7 +41,7 @@ def render_monitor_page() -> None:
             except Exception as error:  # noqa: BLE001 - show Reddit's reason to the maintainer
                 st.error(f"Reddit scan failed: {error}")
     else:
-        st.info("Add Reddit credentials in Settings to scan subreddits. Sample questions work without them.")
+        empty_state("Reddit isn't set up", "Add credentials in Settings to scan. Sample questions work without them.")
 
-    st.subheader("Recent activity")
+    section("Recent activity")
     render_audit_trail(approval_workflow.db, limit=20)

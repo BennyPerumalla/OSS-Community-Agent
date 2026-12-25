@@ -19,6 +19,7 @@ Changes since [`af0a793`](https://github.com/BennyPerumalla/OSS-Community-Agent/
 - Without an LLM key, or if the LLM call fails, drafts quote the docs instead of failing
 - Questions the docs don't cover get a reply that says so, and never reach the LLM
 - The dashboard shows only measured numbers. Placeholder metrics, and settings that saved nothing, are gone.
+- New interface: one accent colour, no emoji, tables and figures that never cut off, and layouts that also fit a half-width window. The approval queue lists questions beside a single review, with Approve, Edit & Approve and Reject in one bar. Needs Streamlit 1.69 or later.
 - The Portia SDK is no longer published, so an in-repo pipeline replaces it
 
 ### Fixed
