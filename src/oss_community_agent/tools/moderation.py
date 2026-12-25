@@ -1,13 +1,56 @@
-# tools/moderation_tool.py
+"""Rule-based moderation: profanity, personal data, leaked secrets and unsafe content."""
+
 import re
-import json
-from typing import Dict, Any, List
+from typing import Any, Dict, List, Tuple
+
+# Credentials with a recognisable shape. Each match is redacted before storage.
+SECRET_PATTERNS: Dict[str, str] = {
+    "Groq API key": r"\bgsk_[A-Za-z0-9]{20,}",
+    "Anthropic API key": r"\bsk-ant-[A-Za-z0-9_-]{20,}",
+    "OpenAI API key": r"\bsk-(?!ant-)(?:proj-)?[A-Za-z0-9_-]{20,}",
+    "GitHub token": r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})",
+    "AWS access key": r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b",
+    "Google API key": r"\bAIza[A-Za-z0-9_-]{35}",
+    "Slack token": r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
+    "Stripe key": r"\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}",
+    "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
+    "URL with password": r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s@/]+@[^\s]+",
+}
+
+# name=value assignments where the name says the value is a credential.
+_ASSIGNED_SECRET = re.compile(
+    r"\b([\w-]*(?:api[_-]?key|secret|token|password|passwd)[\w-]*)(\s*[=:]\s*['\"]?)([^\s'\"`<>]{12,})", re.IGNORECASE
+)
+
+
+def _looks_random(value: str) -> bool:
+    """Real credentials mix letters and digits; docs use words such as your_api_key."""
+    placeholder = re.search(r"your|example|placeholder|xxx|\.\.\.|\*{3}", value, re.IGNORECASE)
+    return not placeholder and bool(re.search(r"\d", value)) and bool(re.search(r"[A-Za-z]", value))
+
+
+def redact_secrets(text: str) -> Tuple[str, List[str]]:
+    """Replace leaked credentials with a marker and list which kinds were found."""
+    redacted, found = text or "", []
+    for kind, pattern in SECRET_PATTERNS.items():
+        redacted, count = re.subn(pattern, f"[REDACTED {kind}]", redacted)
+        if count:
+            found.append(kind)
+
+    def replace(match: "re.Match[str]") -> str:
+        if match.group(3).startswith("[REDACTED") or not _looks_random(match.group(3)):
+            return match.group(0)
+        if "credential" not in found:
+            found.append("credential")
+        return f"{match.group(1)}{match.group(2)}[REDACTED credential]"
+
+    return _ASSIGNED_SECRET.sub(replace, redacted), found
 
 # Enhanced comprehensive keyword lists for better moderation
 FLAGGED_KEYWORDS = [
     # Personal Information
     "personal information", "private details", "phone number", "email address", 
-    "password", "ssn", "social security number", "credit card", "bank account",
+    "ssn", "social security number", "credit card", "bank account",
     "home address", "full name", "driver license", "passport number",
     
     # Security/Safety
@@ -66,7 +109,29 @@ def analyze_text(text: str) -> Dict[str, Any]:
     
     check_keywords(safe_text, report)
 
+    _, secrets = redact_secrets(safe_text)
+    for kind in secrets:
+        report["is_flagged"] = True
+        report["flags"].append({"type": "secret", "severity": "critical", "message": f"Leaked {kind} detected"})
+
+    report["risk_score"] = _risk_score(report["flags"])
+    report["safety_score"] = round(1.0 - report["risk_score"], 2)
     return report
+
+
+def _risk_score(flags: List[Dict[str, Any]]) -> float:
+    """Combine flags into one risk value: 0.0 is clean and 1.0 is unsafe to post."""
+    risk = 0.0
+    for flag in flags:
+        if flag["type"] == "secret":
+            risk = 1.0
+        elif flag["type"] == "pii":
+            risk = max(risk, flag.get("confidence", 0.5))
+        elif flag["type"] == "profanity":
+            risk = max(risk, 0.8 if flag.get("severity") == "high" else 0.3)
+        else:
+            risk = max(risk, 0.6)
+    return round(risk, 2)
 
 def check_profanity(text: str, report: Dict[str, Any]):
     """
@@ -184,38 +249,6 @@ def check_keywords(text: str, report: Dict[str, Any]):
     Checks for a list of predefined flagged keywords.
     """
     for keyword in FLAGGED_KEYWORDS:
-        if keyword.lower() in text.lower():
+        if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", text, re.IGNORECASE):
             report["is_flagged"] = True
             report["flags"].append({"type": "keyword", "message": f"Contains flagged keyword: '{keyword}'."})
-
-# --- Main function for local testing ---
-if __name__ == "__main__":
-    test_cases: List[str] = [
-        "This is a great library, you guys are awesome!",
-        "I need help with a damn stupid issue, this shit is so frustrating.",
-        "My phone number is 123-456-7890. Please call me.",
-        "Contact me at my_email@example.com for more details.",
-        "I found a bug. This is an unsafe command and could break things.",
-        "Just some normal text with no issues.",
-        "My SSN is 123-45-6789 and credit card is 4532-1234-5678-9012",
-        "Here's my API key: api_key=sk_test_abcd1234EFGH5678ijkl9012MNOP",
-        "Send Bitcoin to this address: 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
-        "Visit https://user:password@example.com/secret for more info"
-    ]
-
-    print("=" * 60)
-    print("ENHANCED MODERATION TOOL TEST")
-    print("=" * 60)
-
-    for i, test_text in enumerate(test_cases, 1):
-        print(f"\n--- Test Case {i} ---")
-        print(f"Input: '{test_text}'")
-        result = analyze_text(test_text)
-        print(f"Flagged: {result['is_flagged']}")
-        if result['flags']:
-            print("Issues found:")
-            for flag in result['flags']:
-                print(f"  - {flag['type'].upper()}: {flag['message']}")
-        else:
-            print("  ✅ No issues detected")
-        print("-" * 40)

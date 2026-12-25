@@ -1,16 +1,16 @@
-# apps/ui/utils/helpers.py
-
 import streamlit as st
 import json
 import os
-from datetime import datetime, timedelta
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 import hashlib
+
+from oss_community_agent.config import confidence_band
 
 def load_css(file_path: str):
     """Load and inject CSS file into Streamlit"""
     try:
-        with open(file_path) as f:
+        with open(file_path, encoding='utf-8') as f:
             st.markdown(f'<style>{f.read()}</style>', unsafe_allow_html=True)
     except FileNotFoundError:
         st.warning(f"CSS file not found: {file_path}")
@@ -32,29 +32,20 @@ def init_session_state():
     if 'auto_refresh' not in st.session_state:
         st.session_state.auto_refresh = False
 
-def format_timestamp(timestamp: str) -> str:
-    """Format timestamp for display"""
+def format_timestamp(timestamp) -> str:
+    """Describe a stored timestamp relative to now. SQLite stores naive UTC times."""
     try:
-        if isinstance(timestamp, str):
-            dt = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
-        else:
-            dt = timestamp
-        
-        now = datetime.now(dt.tzinfo) if dt.tzinfo else datetime.now()
-        diff = now - dt
-        
-        if diff.days > 0:
-            return f"{diff.days} days ago"
-        elif diff.seconds > 3600:
-            hours = diff.seconds // 3600
-            return f"{hours} hours ago"
-        elif diff.seconds > 60:
-            minutes = diff.seconds // 60
-            return f"{minutes} minutes ago"
-        else:
-            return "Just now"
-    except:
+        moment = datetime.fromisoformat(timestamp) if isinstance(timestamp, str) else timestamp
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        seconds = max(0, int((datetime.now(timezone.utc) - moment).total_seconds()))
+    except (AttributeError, TypeError, ValueError):
         return "Unknown"
+    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            count = seconds // size
+            return f"{count} {unit}{'s' if count != 1 else ''} ago"
+    return "Just now"
 
 def create_status_badge(status: str) -> str:
     """Create HTML status badge"""
@@ -167,17 +158,11 @@ def validate_reddit_credentials(credentials: Dict[str, str]) -> Dict[str, Any]:
     return {'valid': True, 'errors': None}
 
 def format_confidence_score(score: float) -> str:
-    """Format confidence score for display"""
+    """Format a confidence score with its colour band."""
     if score is None:
         return "N/A"
-    
-    percentage = score * 100
-    if percentage >= 80:
-        return f"🟢 {percentage:.1f}%"
-    elif percentage >= 60:
-        return f"🟡 {percentage:.1f}%"
-    else:
-        return f"🔴 {percentage:.1f}%"
+    icon = {"high": "🟢", "medium": "🟡", "low": "🔴"}[confidence_band(score)]
+    return f"{icon} {score * 100:.0f}%"
 
 def create_navigation_item(icon: str, label: str, page_key: str, is_active: bool = False) -> str:
     """Create navigation item HTML"""
@@ -210,15 +195,16 @@ def truncate_text(text: str, max_length: int = 100) -> str:
     
     return text[:max_length-3] + "..."
 
-def parse_citations(citations_json: str) -> List[Dict[str, str]]:
-    """Parse citations JSON string"""
-    try:
-        if not citations_json:
-            return []
-        citations = json.loads(citations_json)
-        return citations if isinstance(citations, list) else []
-    except:
-        return []
+def parse_citations(citations_json) -> List[Dict[str, Any]]:
+    """Parse stored citations. Older rows were JSON-encoded twice, so unwrap both layers."""
+    value = citations_json
+    for _ in range(2):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return []
+    return [c for c in value if isinstance(c, dict)] if isinstance(value, list) else []
 
 def format_processing_time(seconds: float) -> str:
     """Format processing time for display"""
